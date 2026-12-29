@@ -141,6 +141,8 @@
           pulse: 0,
         },
         showHitboxes: false,
+        discAngle: 0,
+        targetAngle: Math.PI / 3,
         lastAction: "None",
       };
 
@@ -155,6 +157,8 @@
         state.marker.y = state.levelData.spawn.y;
         state.marker.angle = state.levelData.spawn.angle;
         state.marker.pulse = 0;
+        state.discAngle = 0;
+        state.targetAngle = safeIndex === 0 ? Math.PI / 3 : -Math.PI / 2;
         state.lastAction = `Loaded ${state.levelData.name}`;
       }
 
@@ -622,8 +626,8 @@
           state.marker.angle = Math.atan2(dy, dx) + Math.PI / 2;
         }
 
-        if (input.keys.has("KeyQ")) state.marker.angle -= rotSpeed * dt;
-        if (input.keys.has("KeyE")) state.marker.angle += rotSpeed * dt;
+        if (input.keys.has("KeyQ")) state.discAngle -= 1.2 * dt;
+        if (input.keys.has("KeyE")) state.discAngle += 1.2 * dt;
 
         // Resolve collisions (two passes so corner sliding stays stable)
         if (state.levelData) {
@@ -804,6 +808,129 @@
         }
       }
 
+      const CONSTELLATION_NODES = [
+        { r: 108, angle: -Math.PI / 2, label: "α" },
+        { r: 86, angle: -Math.PI / 6, label: "β" },
+      ];
+
+      function renderPlainsphere() {
+        const cx = WATCH_CX;
+        const cy = WATCH_CY;
+        const discR = 160;
+
+        // 1. Faint target clue (fixed on the watch dial)
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(state.targetAngle);
+        ctx.setLineDash([4, 6]);
+        ctx.strokeStyle = "rgba(242, 234, 215, 0.22)";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        const t0 = CONSTELLATION_NODES[0];
+        const t1 = CONSTELLATION_NODES[1];
+        ctx.moveTo(Math.cos(t0.angle) * t0.r, Math.sin(t0.angle) * t0.r);
+        ctx.lineTo(Math.cos(t1.angle) * t1.r, Math.sin(t1.angle) * t1.r);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        for (const n of CONSTELLATION_NODES) {
+          const nx = Math.cos(n.angle) * n.r;
+          const ny = Math.sin(n.angle) * n.r;
+          ctx.beginPath();
+          ctx.arc(nx, ny, 9, 0, Math.PI * 2);
+          ctx.strokeStyle = "rgba(232, 203, 126, 0.28)";
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // 2. Rotating star disc
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(state.discAngle);
+
+        // Translucent navy star disc face
+        ctx.beginPath();
+        ctx.arc(0, 0, discR, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(16, 27, 48, 0.42)";
+        ctx.fill();
+        ctx.strokeStyle = "rgba(232, 203, 126, 0.55)";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        // Concentric celestial rings
+        for (const rr of [52, 108, 138]) {
+          ctx.beginPath();
+          ctx.arc(0, 0, rr, 0, Math.PI * 2);
+          ctx.strokeStyle = "rgba(242, 234, 215, 0.14)";
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
+
+        // Degree marks around the star disc rim
+        for (let deg = 0; deg < 360; deg += 10) {
+          const a = (deg * Math.PI) / 180 - Math.PI / 2;
+          const isCardinal = deg % 90 === 0;
+          const isMajor = deg % 30 === 0;
+          const inner = isCardinal ? discR - 14 : isMajor ? discR - 9 : discR - 5;
+
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(a) * inner, Math.sin(a) * inner);
+          ctx.lineTo(Math.cos(a) * discR, Math.sin(a) * discR);
+          ctx.strokeStyle = isCardinal
+            ? PALETTE.brassHighlight
+            : isMajor
+              ? "rgba(232, 203, 126, 0.7)"
+              : "rgba(242, 234, 215, 0.35)";
+          ctx.lineWidth = isCardinal ? 2 : 1;
+          ctx.stroke();
+
+          if (isCardinal) {
+            const lr = discR - 25;
+            ctx.font = "bold 10px Georgia, 'Times New Roman', serif";
+            ctx.fillStyle = PALETTE.brassLight;
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(`${deg}\u00B0`, Math.cos(a) * lr, Math.sin(a) * lr);
+          }
+        }
+
+        // Constellation connecting line
+        ctx.strokeStyle = "rgba(255, 241, 194, 0.7)";
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(t0.angle) * t0.r, Math.sin(t0.angle) * t0.r);
+        ctx.lineTo(Math.cos(t1.angle) * t1.r, Math.sin(t1.angle) * t1.r);
+        ctx.stroke();
+
+        // Two constellation nodes (bright star points)
+        for (const n of CONSTELLATION_NODES) {
+          const nx = Math.cos(n.angle) * n.r;
+          const ny = Math.sin(n.angle) * n.r;
+
+          ctx.beginPath();
+          ctx.arc(nx, ny, 7, 0, Math.PI * 2);
+          ctx.fillStyle = "rgba(255, 241, 194, 0.25)";
+          ctx.fill();
+
+          ctx.beginPath();
+          ctx.arc(nx, ny, 3.8, 0, Math.PI * 2);
+          ctx.fillStyle = PALETTE.ivory;
+          ctx.fill();
+          ctx.strokeStyle = PALETTE.brassHighlight;
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+
+          ctx.font = "italic 11px Georgia, 'Times New Roman', serif";
+          ctx.fillStyle = PALETTE.brassHighlight;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "bottom";
+          ctx.fillText(n.label, nx, ny - 9);
+        }
+
+        ctx.restore();
+      }
+
       function renderLevel() {
         const { x, y, angle, pulse } = state.marker;
 
@@ -818,6 +945,9 @@
         ctx.textAlign = "right";
         ctx.fillStyle = PALETTE.brassLight;
         ctx.fillText("1/2: Level  |  F: Hitboxes  |  R: Restart", WIDTH - 34, 28);
+
+        // Render star disc plainsphere with degree marks, constellation nodes & target clue
+        renderPlainsphere();
 
         // Render level data objects (walls, switches, mirrors, coils)
         renderLevelEntities(state.levelData);
