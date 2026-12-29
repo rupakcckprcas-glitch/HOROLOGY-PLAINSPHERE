@@ -120,13 +120,13 @@
             { x1: 540, y1: 345, x2: 595, y2: 345 },
           ],
           switches: [
-            { id: "s1", x: 405, y: 255, radius: 14, active: false },
-            { id: "s2", x: 555, y: 255, radius: 14, active: false },
+            { id: "s1", x: 405, y: 255, radius: 14, active: false, linkedMirrors: ["m1", "m2"] },
+            { id: "s2", x: 555, y: 255, radius: 14, active: false, linkedMirrors: ["m2", "m3"] },
           ],
           mirrors: [
-            { id: "m1", x: 390, y: 385, length: 54, angle: Math.PI / 4, rotatable: true },
-            { id: "m2", x: 480, y: 245, length: 54, angle: 0, rotatable: true },
-            { id: "m3", x: 570, y: 385, length: 54, angle: -Math.PI / 4, rotatable: true },
+            { id: "m1", x: 390, y: 385, length: 54, angle: Math.PI / 4, targetAngle: Math.PI / 4, rotatable: true },
+            { id: "m2", x: 480, y: 245, length: 54, angle: 0, targetAngle: 0, rotatable: true },
+            { id: "m3", x: 570, y: 385, length: 54, angle: -Math.PI / 4, targetAngle: -Math.PI / 4, rotatable: true },
           ],
           coils: [
             { id: "c1", x: 360, y: 315, role: "emitter", angle: 0, powered: true },
@@ -141,8 +141,14 @@
           name: template.name,
           spawn: { ...template.spawn },
           walls: template.walls.map((w) => ({ ...w })),
-          switches: template.switches.map((s) => ({ ...s })),
-          mirrors: template.mirrors.map((m) => ({ ...m })),
+          switches: template.switches.map((s) => ({
+            ...s,
+            linkedMirrors: s.linkedMirrors ? [...s.linkedMirrors] : [],
+          })),
+          mirrors: template.mirrors.map((m) => ({
+            ...m,
+            targetAngle: m.targetAngle !== undefined ? m.targetAngle : m.angle,
+          })),
           coils: template.coils.map((c) => ({ ...c })),
         };
       }
@@ -260,7 +266,27 @@
             state.lastAction = state.showHitboxes ? "Hitboxes ON" : "Hitboxes OFF";
           } else if (code === "Space" && state.mode === STATES.LEVEL) {
             state.marker.pulse = 1;
-            state.lastAction = "Space pressed";
+            let toggled = false;
+            if (state.levelData) {
+              for (const s of state.levelData.switches) {
+                const dist = Math.hypot(state.marker.x - s.x, state.marker.y - s.y);
+                if (dist <= s.radius + PLAYER_RADIUS + 20) {
+                  s.active = !s.active;
+                  toggled = true;
+                  const links = s.linkedMirrors || [];
+                  for (const m of state.levelData.mirrors) {
+                    if (links.includes(m.id) && m.rotatable) {
+                      m.targetAngle += Math.PI / 4; // Rotate by 45 degrees
+                    }
+                  }
+                  state.lastAction = `Toggled ${s.id} (+45\u00B0 mirrors)`;
+                  break;
+                }
+              }
+            }
+            if (!toggled) {
+              state.lastAction = "Space pressed";
+            }
           }
         }
       });
@@ -773,6 +799,18 @@
         if (dist > maxDist && dist > 0) {
           state.marker.x = WATCH_CX + (relX / dist) * maxDist;
           state.marker.y = WATCH_CY + (relY / dist) * maxDist;
+        }
+
+        // Smoothly animate mirror turns toward their targetAngle
+        if (state.levelData) {
+          for (const m of state.levelData.mirrors) {
+            const diff = m.targetAngle - m.angle;
+            if (Math.abs(diff) > 0.001) {
+              m.angle += diff * Math.min(1, dt * 10);
+            } else {
+              m.angle = m.targetAngle;
+            }
+          }
         }
 
         // Decay space pulse
