@@ -180,6 +180,8 @@
         starsAligned: false,
         revealGlow: 0,
         portalOpen: 0,
+        beamSegments: [],
+        beamReachedReceiver: false,
         lastAction: "None",
       };
 
@@ -203,6 +205,8 @@
         state.starsAligned = false;
         state.revealGlow = 0;
         state.portalOpen = 0;
+        state.beamSegments = [];
+        state.beamReachedReceiver = false;
         state.targetAngle = safeIndex === 0 ? Math.PI / 3 : -Math.PI / 2;
         state.lastAction = `Loaded ${state.levelData.name}`;
       }
@@ -696,6 +700,143 @@
         return true;
       }
 
+      function raySegmentHit(ox, oy, dx, dy, x1, y1, x2, y2) {
+        const sx = x2 - x1;
+        const sy = y2 - y1;
+        const denom = dx * sy - dy * sx;
+        if (Math.abs(denom) < 1e-6) return null;
+        const qpx = x1 - ox;
+        const qpy = y1 - oy;
+        const t = (qpx * sy - qpy * sx) / denom;
+        const u = (qpx * dy - qpy * dx) / denom;
+        if (t > 1.5 && u >= 0 && u <= 1) {
+          return { t, x: ox + dx * t, y: oy + dy * t };
+        }
+        return null;
+      }
+
+      function rayCircleHit(ox, oy, dx, dy, cx, cy, r) {
+        const fx = ox - cx;
+        const fy = oy - cy;
+        const b = 2 * (fx * dx + fy * dy);
+        const c = fx * fx + fy * fy - r * r;
+        const disc = b * b - 4 * c;
+        if (disc < 0) return null;
+        const t = (-b - Math.sqrt(disc)) / 2;
+        if (t > 1.5) return { t, x: ox + dx * t, y: oy + dy * t };
+        return null;
+      }
+
+      function traceLightBeam(levelData) {
+        const segments = [];
+        let reachedReceiver = false;
+        if (!levelData) return { segments, reachedReceiver };
+
+        const emitter = levelData.coils.find((c) => c.role === "emitter");
+        const receivers = levelData.coils.filter((c) => c.role === "receiver");
+        for (const r of receivers) r.powered = false;
+
+        if (!emitter) return { segments, reachedReceiver };
+
+        let ox = emitter.x;
+        let oy = emitter.y;
+        let dx = Math.cos(emitter.angle);
+        let dy = Math.sin(emitter.angle);
+
+        const maxBounces = 6;
+        for (let bounce = 0; bounce < maxBounces; bounce++) {
+          let best = { t: 420, x: ox + dx * 420, y: oy + dy * 420, type: "none", obj: null };
+
+          // Check mirrors
+          for (const m of levelData.mirrors) {
+            const half = m.length / 2;
+            const mx1 = m.x - Math.cos(m.angle) * half;
+            const my1 = m.y - Math.sin(m.angle) * half;
+            const mx2 = m.x + Math.cos(m.angle) * half;
+            const my2 = m.y + Math.sin(m.angle) * half;
+            const hit = raySegmentHit(ox, oy, dx, dy, mx1, my1, mx2, my2);
+            if (hit && hit.t < best.t) {
+              best = { ...hit, type: "mirror", obj: m };
+            }
+          }
+
+          // Check walls
+          for (const w of levelData.walls) {
+            const hit = raySegmentHit(ox, oy, dx, dy, w.x1, w.y1, w.x2, w.y2);
+            if (hit && hit.t < best.t) {
+              best = { ...hit, type: "wall", obj: w };
+            }
+          }
+
+          // Check receiver coils
+          for (const rc of receivers) {
+            const hit = rayCircleHit(ox, oy, dx, dy, rc.x, rc.y, COIL_RADIUS);
+            if (hit && hit.t < best.t) {
+              best = { ...hit, type: "receiver", obj: rc };
+            }
+          }
+
+          segments.push({ x1: ox, y1: oy, x2: best.x, y2: best.y });
+
+          if (best.type === "receiver") {
+            best.obj.powered = true;
+            reachedReceiver = true;
+            break;
+          }
+          if (best.type === "mirror") {
+            const m = best.obj;
+            // Mirror surface normal
+            let nx = -Math.sin(m.angle);
+            let ny = Math.cos(m.angle);
+            const dot = dx * nx + dy * ny;
+            dx = dx - 2 * dot * nx;
+            dy = dy - 2 * dot * ny;
+            const len = Math.hypot(dx, dy) || 1;
+            dx /= len;
+            dy /= len;
+            ox = best.x;
+            oy = best.y;
+          } else {
+            break;
+          }
+        }
+
+        return { segments, reachedReceiver };
+      }
+
+      function renderLightBeam() {
+        if (!state.starsAligned || !state.beamSegments.length) return;
+
+        ctx.save();
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+
+        // Outer glow
+        ctx.shadowColor = PALETTE.brassHighlight;
+        ctx.shadowBlur = 16;
+        ctx.strokeStyle = "rgba(255, 241, 194, 0.55)";
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        for (const seg of state.beamSegments) {
+          ctx.moveTo(seg.x1, seg.y1);
+          ctx.lineTo(seg.x2, seg.y2);
+        }
+        ctx.stroke();
+
+        // Crisp core beam
+        ctx.shadowBlur = 6;
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        for (const seg of state.beamSegments) {
+          ctx.moveTo(seg.x1, seg.y1);
+          ctx.lineTo(seg.x2, seg.y2);
+        }
+        ctx.stroke();
+
+        ctx.restore();
+      }
+
       function update(dt) {
         state.elapsed += dt;
 
@@ -758,8 +899,20 @@
         const glowTarget = state.starsAligned ? 1 : 0;
         state.revealGlow += (glowTarget - state.revealGlow) * Math.min(1, dt * 5);
 
-        // Open sky portal after the reveal
-        if (state.starsAligned) {
+        // Emit & reflect light beam after constellation reveal
+        if (state.starsAligned && state.levelData) {
+          const beam = traceLightBeam(state.levelData);
+          state.beamSegments = beam.segments;
+          state.beamReachedReceiver = beam.reachedReceiver;
+        } else {
+          state.beamSegments = [];
+          state.beamReachedReceiver = false;
+        }
+
+        // Level 1 portal opens on reveal; Level 2 portal also needs the light beam
+        const needsBeam = state.level === 2;
+        const portalReady = state.starsAligned && (!needsBeam || state.beamReachedReceiver);
+        if (portalReady) {
           state.portalOpen = Math.min(1, state.portalOpen + dt * 1.4);
         } else {
           state.portalOpen = Math.max(0, state.portalOpen - dt * 1.8);
@@ -1348,6 +1501,9 @@
 
         // Render level data objects (walls, switches, mirrors, coils)
         renderLevelEntities(state.levelData);
+
+        // Render reflected light beam after reveal
+        renderLightBeam();
 
         // Draw mouse crosshair
         ctx.save();
