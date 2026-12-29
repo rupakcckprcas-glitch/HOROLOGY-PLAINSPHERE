@@ -63,6 +63,8 @@
         mouseX: WIDTH / 2,
         mouseY: HEIGHT / 2,
         mouseDown: false,
+        draggingWheel: false,
+        lastDragAngle: 0,
       };
 
       // Level data templates (never mutated directly; cloned fresh on every load/restart)
@@ -240,6 +242,16 @@
         const pt = getCanvasPoint(e);
         input.mouseX = pt.x;
         input.mouseY = pt.y;
+
+        if (input.draggingWheel && state.mode === STATES.LEVEL) {
+          const ang = Math.atan2(pt.y - WATCH_CY, pt.x - WATCH_CX);
+          let delta = ang - input.lastDragAngle;
+          if (delta > Math.PI) delta -= Math.PI * 2;
+          if (delta < -Math.PI) delta += Math.PI * 2;
+          state.discAngle += delta;
+          input.lastDragAngle = ang;
+          state.lastAction = "Dragging star wheel";
+        }
       });
 
       canvas.addEventListener("mousedown", (e) => {
@@ -248,13 +260,33 @@
         input.mouseY = pt.y;
         input.mouseDown = true;
         if (state.mode === STATES.LEVEL) {
-          state.lastAction = "Mouse click";
+          const d = Math.hypot(pt.x - WATCH_CX, pt.y - WATCH_CY);
+          if (d <= WATCH_INNER_R) {
+            input.draggingWheel = true;
+            input.lastDragAngle = Math.atan2(pt.y - WATCH_CY, pt.x - WATCH_CX);
+            state.lastAction = "Grabbed star wheel";
+          } else {
+            state.lastAction = "Mouse click";
+          }
         }
       });
 
       window.addEventListener("mouseup", () => {
         input.mouseDown = false;
+        input.draggingWheel = false;
       });
+
+      canvas.addEventListener(
+        "wheel",
+        (e) => {
+          if (state.mode !== STATES.LEVEL) return;
+          e.preventDefault();
+          const step = e.deltaY > 0 ? 0.12 : -0.12;
+          state.discAngle += step;
+          state.lastAction = "Scrolled star wheel";
+        },
+        { passive: false }
+      );
 
       // Palette: brass, navy, ivory
       const PALETTE = {
@@ -813,61 +845,128 @@
         { r: 86, angle: -Math.PI / 6, label: "β" },
       ];
 
+      // Background starfield visible ONLY through the rotating star-wheel windows
+      const STARFIELD = Array.from({ length: 42 }, (_, i) => {
+        const a = i * 2.3999632; // golden angle spread
+        const r = 24 + ((i * 37) % 130);
+        return {
+          x: Math.cos(a) * r,
+          y: Math.sin(a) * r,
+          size: 1 + (i % 3) * 0.7,
+        };
+      });
+
+      function traceWheelWindows(targetCtx, rotation) {
+        targetCtx.save();
+        targetCtx.translate(WATCH_CX, WATCH_CY);
+        targetCtx.rotate(rotation);
+
+        // Cut-out window 1 (upper arc aperture)
+        targetCtx.moveTo(0, 0);
+        targetCtx.arc(0, 0, 134, -Math.PI * 0.78, -Math.PI * 0.12, false);
+        targetCtx.arc(0, 0, 62, -Math.PI * 0.12, -Math.PI * 0.78, true);
+        targetCtx.closePath();
+
+        // Cut-out window 2 (lower circular lens aperture)
+        const lx = 0;
+        const ly = 96;
+        targetCtx.moveTo(lx + 34, ly);
+        targetCtx.arc(lx, ly, 34, 0, Math.PI * 2);
+
+        targetCtx.restore();
+      }
+
       function renderPlainsphere() {
         const cx = WATCH_CX;
         const cy = WATCH_CY;
         const discR = 160;
 
-        // 1. Faint target clue (fixed on the watch dial)
+        // 1. Starfield & constellation clipped STRICTLY to the rotating cut-out windows
+        ctx.save();
+        ctx.beginPath();
+        traceWheelWindows(ctx, state.discAngle);
+        ctx.clip();
+
+        // Deep starry night background inside the windows
+        ctx.beginPath();
+        ctx.arc(cx, cy, discR, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(7, 13, 28, 0.92)";
+        ctx.fill();
+
+        // Stars (fixed in world space, revealed as the mask spins!)
+        for (const s of STARFIELD) {
+          ctx.beginPath();
+          ctx.arc(cx + s.x, cy + s.y, s.size, 0, Math.PI * 2);
+          ctx.fillStyle = "rgba(242, 234, 215, 0.85)";
+          ctx.fill();
+        }
+
+        // Fixed target constellation nodes (revealed when the window passes over them)
+        const t0 = CONSTELLATION_NODES[0];
+        const t1 = CONSTELLATION_NODES[1];
         ctx.save();
         ctx.translate(cx, cy);
         ctx.rotate(state.targetAngle);
-        ctx.setLineDash([4, 6]);
-        ctx.strokeStyle = "rgba(242, 234, 215, 0.22)";
-        ctx.lineWidth = 1.5;
+
+        ctx.strokeStyle = "rgba(255, 241, 194, 0.8)";
+        ctx.lineWidth = 1.8;
         ctx.beginPath();
-        const t0 = CONSTELLATION_NODES[0];
-        const t1 = CONSTELLATION_NODES[1];
         ctx.moveTo(Math.cos(t0.angle) * t0.r, Math.sin(t0.angle) * t0.r);
         ctx.lineTo(Math.cos(t1.angle) * t1.r, Math.sin(t1.angle) * t1.r);
         ctx.stroke();
-        ctx.setLineDash([]);
 
         for (const n of CONSTELLATION_NODES) {
           const nx = Math.cos(n.angle) * n.r;
           const ny = Math.sin(n.angle) * n.r;
           ctx.beginPath();
-          ctx.arc(nx, ny, 9, 0, Math.PI * 2);
-          ctx.strokeStyle = "rgba(232, 203, 126, 0.28)";
-          ctx.lineWidth = 1.5;
+          ctx.arc(nx, ny, 7, 0, Math.PI * 2);
+          ctx.fillStyle = "rgba(255, 241, 194, 0.25)";
+          ctx.fill();
+
+          ctx.beginPath();
+          ctx.arc(nx, ny, 4, 0, Math.PI * 2);
+          ctx.fillStyle = PALETTE.ivory;
+          ctx.fill();
+          ctx.strokeStyle = PALETTE.brassHighlight;
+          ctx.lineWidth = 1.2;
           ctx.stroke();
+
+          ctx.font = "italic 11px Georgia, 'Times New Roman', serif";
+          ctx.fillStyle = PALETTE.brassHighlight;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "bottom";
+          ctx.fillText(n.label, nx, ny - 8);
         }
         ctx.restore();
+        ctx.restore();
 
-        // 2. Rotating star disc
+        // 2. Opaque rotating star-wheel mask with cut-out windows (evenodd)
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(cx, cy, discR, 0, Math.PI * 2);
+        traceWheelWindows(ctx, state.discAngle);
+        ctx.fillStyle = "rgba(18, 29, 50, 0.78)";
+        ctx.fill("evenodd");
+
+        // Brass rim around the star wheel
+        ctx.beginPath();
+        ctx.arc(cx, cy, discR, 0, Math.PI * 2);
+        ctx.strokeStyle = "rgba(232, 203, 126, 0.65)";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // Brass trim around the cut-out windows
+        ctx.beginPath();
+        traceWheelWindows(ctx, state.discAngle);
+        ctx.strokeStyle = "rgba(232, 203, 126, 0.75)";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.restore();
+
+        // 3. Degree marks rotating with the star wheel
         ctx.save();
         ctx.translate(cx, cy);
         ctx.rotate(state.discAngle);
-
-        // Translucent navy star disc face
-        ctx.beginPath();
-        ctx.arc(0, 0, discR, 0, Math.PI * 2);
-        ctx.fillStyle = "rgba(16, 27, 48, 0.42)";
-        ctx.fill();
-        ctx.strokeStyle = "rgba(232, 203, 126, 0.55)";
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-
-        // Concentric celestial rings
-        for (const rr of [52, 108, 138]) {
-          ctx.beginPath();
-          ctx.arc(0, 0, rr, 0, Math.PI * 2);
-          ctx.strokeStyle = "rgba(242, 234, 215, 0.14)";
-          ctx.lineWidth = 1;
-          ctx.stroke();
-        }
-
-        // Degree marks around the star disc rim
         for (let deg = 0; deg < 360; deg += 10) {
           const a = (deg * Math.PI) / 180 - Math.PI / 2;
           const isCardinal = deg % 90 === 0;
@@ -894,40 +993,20 @@
             ctx.fillText(`${deg}\u00B0`, Math.cos(a) * lr, Math.sin(a) * lr);
           }
         }
+        ctx.restore();
 
-        // Constellation connecting line
-        ctx.strokeStyle = "rgba(255, 241, 194, 0.7)";
-        ctx.lineWidth = 1.6;
+        // 4. Faint outer target clue (always subtly visible as a hint)
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(state.targetAngle);
+        ctx.setLineDash([4, 6]);
+        ctx.strokeStyle = "rgba(242, 234, 215, 0.16)";
+        ctx.lineWidth = 1.25;
         ctx.beginPath();
         ctx.moveTo(Math.cos(t0.angle) * t0.r, Math.sin(t0.angle) * t0.r);
         ctx.lineTo(Math.cos(t1.angle) * t1.r, Math.sin(t1.angle) * t1.r);
         ctx.stroke();
-
-        // Two constellation nodes (bright star points)
-        for (const n of CONSTELLATION_NODES) {
-          const nx = Math.cos(n.angle) * n.r;
-          const ny = Math.sin(n.angle) * n.r;
-
-          ctx.beginPath();
-          ctx.arc(nx, ny, 7, 0, Math.PI * 2);
-          ctx.fillStyle = "rgba(255, 241, 194, 0.25)";
-          ctx.fill();
-
-          ctx.beginPath();
-          ctx.arc(nx, ny, 3.8, 0, Math.PI * 2);
-          ctx.fillStyle = PALETTE.ivory;
-          ctx.fill();
-          ctx.strokeStyle = PALETTE.brassHighlight;
-          ctx.lineWidth = 1.2;
-          ctx.stroke();
-
-          ctx.font = "italic 11px Georgia, 'Times New Roman', serif";
-          ctx.fillStyle = PALETTE.brassHighlight;
-          ctx.textAlign = "center";
-          ctx.textBaseline = "bottom";
-          ctx.fillText(n.label, nx, ny - 9);
-        }
-
+        ctx.setLineDash([]);
         ctx.restore();
       }
 
