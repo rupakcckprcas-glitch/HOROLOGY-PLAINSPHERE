@@ -113,24 +113,22 @@
         {
           id: 2,
           name: "II. Twin Escapement",
-          spawn: { x: 480, y: 400, angle: 0 },
+          spawn: { x: 480, y: 405, angle: 0 },
           walls: [
-            { x1: 420, y1: 295, x2: 540, y2: 295 },
-            { x1: 365, y1: 345, x2: 420, y2: 345 },
-            { x1: 540, y1: 345, x2: 595, y2: 345 },
+            { x1: 455, y1: 300, x2: 505, y2: 300 },
           ],
           switches: [
-            { id: "s1", x: 405, y: 255, radius: 14, active: false, linkedMirrors: ["m1", "m2"] },
-            { id: "s2", x: 555, y: 255, radius: 14, active: false, linkedMirrors: ["m2", "m3"] },
+            { id: "s1", x: 385, y: 390, radius: 14, active: false, linkedMirrors: ["m1", "m2"] },
+            { id: "s2", x: 575, y: 390, radius: 14, active: false, linkedMirrors: ["m3"] },
           ],
           mirrors: [
-            { id: "m1", x: 390, y: 385, length: 54, angle: Math.PI / 4, targetAngle: Math.PI / 4, rotatable: true },
-            { id: "m2", x: 480, y: 245, length: 54, angle: 0, targetAngle: 0, rotatable: true },
-            { id: "m3", x: 570, y: 385, length: 54, angle: -Math.PI / 4, targetAngle: -Math.PI / 4, rotatable: true },
+            { id: "m1", x: 425, y: 315, length: 50, angle: -Math.PI / 2, targetAngle: -Math.PI / 2, rotatable: true },
+            { id: "m2", x: 425, y: 245, length: 50, angle: -Math.PI / 2, targetAngle: -Math.PI / 2, rotatable: true },
+            { id: "m3", x: 535, y: 245, length: 50, angle: 0, targetAngle: 0, rotatable: true },
           ],
           coils: [
-            { id: "c1", x: 360, y: 315, role: "emitter", angle: 0, powered: true },
-            { id: "c2", x: 600, y: 315, role: "receiver", angle: Math.PI, powered: false },
+            { id: "c1", x: 355, y: 315, role: "emitter", angle: 0, powered: true },
+            { id: "c2", x: 535, y: 345, role: "receiver", angle: -Math.PI / 2, powered: false },
           ],
         },
       ];
@@ -1123,10 +1121,21 @@
         }
       }
 
-      const CONSTELLATION_NODES = [
+      const CONSTELLATION_NODES_L1 = [
         { r: 108, angle: -Math.PI / 2, label: "α" },
         { r: 86, angle: -Math.PI / 6, label: "β" },
       ];
+
+      const CONSTELLATION_NODES_L2 = [
+        { r: 108, angle: -Math.PI * 0.65, label: "α" },
+        { r: 88, angle: -Math.PI * 0.45, label: "β" },
+        { r: 112, angle: -Math.PI * 0.25, label: "γ" },
+        { r: 96, angle: Math.PI / 2, label: "δ" },
+      ];
+
+      function getConstellationNodes() {
+        return state.level === 2 ? CONSTELLATION_NODES_L2 : CONSTELLATION_NODES_L1;
+      }
 
       // Background starfield visible ONLY through the rotating star-wheel windows
       const STARFIELD = Array.from({ length: 42 }, (_, i) => {
@@ -1169,7 +1178,8 @@
       }
 
       function checkStarsInWindows(wheelAngle, targetAngle) {
-        for (const n of CONSTELLATION_NODES) {
+        const nodes = getConstellationNodes();
+        for (const n of nodes) {
           const worldAngle = n.angle + targetAngle;
           const dx = Math.cos(worldAngle) * n.r;
           const dy = Math.sin(worldAngle) * n.r;
@@ -1226,8 +1236,7 @@
         }
 
         // Fixed target constellation nodes (revealed when the window passes over them)
-        const t0 = CONSTELLATION_NODES[0];
-        const t1 = CONSTELLATION_NODES[1];
+        const nodes = getConstellationNodes();
         ctx.save();
         ctx.translate(cx, cy);
         ctx.rotate(state.targetAngle);
@@ -1235,11 +1244,15 @@
         ctx.strokeStyle = "rgba(255, 241, 194, 0.8)";
         ctx.lineWidth = 1.8;
         ctx.beginPath();
-        ctx.moveTo(Math.cos(t0.angle) * t0.r, Math.sin(t0.angle) * t0.r);
-        ctx.lineTo(Math.cos(t1.angle) * t1.r, Math.sin(t1.angle) * t1.r);
+        nodes.forEach((n, idx) => {
+          const nx = Math.cos(n.angle) * n.r;
+          const ny = Math.sin(n.angle) * n.r;
+          if (idx === 0) ctx.moveTo(nx, ny);
+          else ctx.lineTo(nx, ny);
+        });
         ctx.stroke();
 
-        for (const n of CONSTELLATION_NODES) {
+        for (const n of nodes) {
           const nx = Math.cos(n.angle) * n.r;
           const ny = Math.sin(n.angle) * n.r;
           ctx.beginPath();
@@ -1327,8 +1340,12 @@
         ctx.strokeStyle = "rgba(242, 234, 215, 0.16)";
         ctx.lineWidth = 1.25;
         ctx.beginPath();
-        ctx.moveTo(Math.cos(t0.angle) * t0.r, Math.sin(t0.angle) * t0.r);
-        ctx.lineTo(Math.cos(t1.angle) * t1.r, Math.sin(t1.angle) * t1.r);
+        nodes.forEach((n, idx) => {
+          const nx = Math.cos(n.angle) * n.r;
+          const ny = Math.sin(n.angle) * n.r;
+          if (idx === 0) ctx.moveTo(nx, ny);
+          else ctx.lineTo(nx, ny);
+        });
         ctx.stroke();
         ctx.setLineDash([]);
         ctx.restore();
@@ -1342,20 +1359,20 @@
           ctx.translate(cx, cy);
           ctx.rotate(state.targetAngle);
 
-          const x0 = Math.cos(t0.angle) * t0.r;
-          const y0 = Math.sin(t0.angle) * t0.r;
-          const x1 = Math.cos(t1.angle) * t1.r;
-          const y1 = Math.sin(t1.angle) * t1.r;
-
           // Wide soft aura
           ctx.shadowColor = PALETTE.brassHighlight;
           ctx.shadowBlur = 22 * alpha;
           ctx.strokeStyle = `rgba(255, 241, 194, ${0.55 * alpha})`;
           ctx.lineWidth = 8;
           ctx.lineCap = "round";
+          ctx.lineJoin = "round";
           ctx.beginPath();
-          ctx.moveTo(x0, y0);
-          ctx.lineTo(x1, y1);
+          nodes.forEach((n, idx) => {
+            const nx = Math.cos(n.angle) * n.r;
+            const ny = Math.sin(n.angle) * n.r;
+            if (idx === 0) ctx.moveTo(nx, ny);
+            else ctx.lineTo(nx, ny);
+          });
           ctx.stroke();
 
           // Bright core line
@@ -1363,12 +1380,18 @@
           ctx.strokeStyle = `rgba(255, 255, 240, ${alpha})`;
           ctx.lineWidth = 2.6;
           ctx.beginPath();
-          ctx.moveTo(x0, y0);
-          ctx.lineTo(x1, y1);
+          nodes.forEach((n, idx) => {
+            const nx = Math.cos(n.angle) * n.r;
+            const ny = Math.sin(n.angle) * n.r;
+            if (idx === 0) ctx.moveTo(nx, ny);
+            else ctx.lineTo(nx, ny);
+          });
           ctx.stroke();
 
           // Glowing star halos
-          for (const [sx, sy] of [[x0, y0], [x1, y1]]) {
+          for (const n of nodes) {
+            const sx = Math.cos(n.angle) * n.r;
+            const sy = Math.sin(n.angle) * n.r;
             ctx.beginPath();
             ctx.arc(sx, sy, 12 * alpha, 0, Math.PI * 2);
             ctx.fillStyle = `rgba(255, 241, 194, ${0.35 * alpha})`;
