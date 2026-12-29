@@ -78,6 +78,31 @@
         }
       }
 
+      function playTone(freq, endFreq, duration, type = "sine", volume = 0.12) {
+        try {
+          if (!audioCtx) {
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+          }
+          if (audioCtx.state === "suspended") {
+            audioCtx.resume();
+          }
+          const now = audioCtx.currentTime;
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, now);
+          osc.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), now + duration);
+          gain.gain.setValueAtTime(volume, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(now);
+          osc.stop(now + duration + 0.01);
+        } catch (_) {
+          // Ignore audio errors if blocked by browser policy
+        }
+      }
+
       // Game states
       const STATES = {
         TITLE: "title",
@@ -184,8 +209,27 @@
         beamSegments: [],
         beamReachedReceiver: false,
         mainspringCoils: [],
+        particles: [],
+        shake: 0,
         lastAction: "None",
       };
+
+      function spawnParticles(x, y, count, color) {
+        for (let i = 0; i < count; i++) {
+          const a = Math.random() * Math.PI * 2;
+          const speed = 35 + Math.random() * 110;
+          state.particles.push({
+            x,
+            y,
+            vx: Math.cos(a) * speed,
+            vy: Math.sin(a) * speed,
+            life: 0.35 + Math.random() * 0.4,
+            maxLife: 0.75,
+            size: 1.5 + Math.random() * 2.5,
+            color,
+          });
+        }
+      }
 
       function createMainspringCoils(spawn) {
         // Three patrolling/slipping mainspring coils, positioned clear of spawn
@@ -244,6 +288,8 @@
         state.beamSegments = [];
         state.beamReachedReceiver = false;
         state.mainspringCoils = createMainspringCoils(state.levelData.spawn);
+        state.particles = [];
+        state.shake = 0;
         state.targetAngle = safeIndex === 0 ? Math.PI / 3 : -Math.PI / 2;
         state.lastAction = `Loaded ${state.levelData.name}`;
       }
@@ -321,6 +367,9 @@
                     }
                   }
                   state.lastAction = `Toggled ${s.id} (+45\u00B0 mirrors)`;
+                  state.shake = Math.max(state.shake, 3);
+                  spawnParticles(s.x, s.y, 12, PALETTE.brassHighlight);
+                  playTone(520, 740, 0.09, "triangle", 0.1);
                   break;
                 }
               }
@@ -941,6 +990,9 @@
         state.starsAligned = checkStarsInWindows(state.discAngle, state.targetAngle);
         if (state.starsAligned && !wasAligned) {
           state.lastAction = "Stars aligned!";
+          state.shake = Math.max(state.shake, 4);
+          spawnParticles(WATCH_CX, WATCH_CY, 22, PALETTE.ivory);
+          playTone(440, 880, 0.28, "sine", 0.12);
         }
         const glowTarget = state.starsAligned ? 1 : 0;
         state.revealGlow += (glowTarget - state.revealGlow) * Math.min(1, dt * 5);
@@ -968,6 +1020,7 @@
         if (state.portalOpen > 0.7) {
           const pd = Math.hypot(state.marker.x - WATCH_CX, state.marker.y - WATCH_CY);
           if (pd <= PORTAL_RADIUS + PLAYER_RADIUS * 0.4) {
+            playTone(523, 1046, 0.35, "sine", 0.14);
             if (state.levelIndex < LEVELS.length - 1) {
               loadLevel(state.levelIndex + 1);
               state.lastAction = "Entered Sky Portal -> Level 2";
@@ -1062,6 +1115,9 @@
 
               state.lives -= 1;
               state.invulnTimer = 1.0;
+              state.shake = 10;
+              spawnParticles(state.marker.x, state.marker.y, 18, "#ff7b54");
+              playTone(220, 90, 0.22, "sawtooth", 0.12);
               if (state.lives <= 0) {
                 state.lives = 0;
                 setMode(STATES.LOSE);
@@ -1076,6 +1132,23 @@
         // Decay space pulse
         if (state.marker.pulse > 0) {
           state.marker.pulse = Math.max(0, state.marker.pulse - dt * 2.5);
+        }
+
+        // Update particles & decay screen shake
+        for (let i = state.particles.length - 1; i >= 0; i--) {
+          const p = state.particles[i];
+          p.life -= dt;
+          if (p.life <= 0) {
+            state.particles.splice(i, 1);
+          } else {
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+            p.vx *= Math.exp(-3 * dt);
+            p.vy *= Math.exp(-3 * dt);
+          }
+        }
+        if (state.shake > 0) {
+          state.shake = Math.max(0, state.shake - dt * 28);
         }
       }
 
@@ -1863,7 +1936,74 @@
         );
       }
 
+      function renderParticles() {
+        for (const p of state.particles) {
+          const alpha = Math.max(0, p.life / p.maxLife);
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      function renderObjectivesHUD() {
+        if (!state.levelData) return;
+
+        ctx.save();
+        const x = WIDTH - 34;
+        let y = 64;
+        ctx.textAlign = "right";
+        ctx.textBaseline = "top";
+        ctx.font = "13px Georgia, 'Times New Roman', serif";
+
+        // Alignment status
+        ctx.fillStyle = state.starsAligned ? "#8be9fd" : PALETTE.ivoryDim;
+        ctx.fillText(
+          `Alignment: ${state.starsAligned ? "ALIGNED \u2713" : "Pending"}`,
+          x,
+          y
+        );
+        y += 20;
+
+        // Switch status
+        if (state.levelData.switches.length > 0) {
+          const swText = state.levelData.switches
+            .map((s) => `${s.id.toUpperCase()}: ${s.active ? "ON" : "OFF"}`)
+            .join("  ");
+          ctx.fillStyle = PALETTE.brassLight;
+          ctx.fillText(`Switches: ${swText}`, x, y);
+          y += 20;
+        }
+
+        // Beam status on Level 2
+        if (state.level === 2) {
+          ctx.fillStyle = state.beamReachedReceiver ? "#8be9fd" : PALETTE.ivoryDim;
+          ctx.fillText(
+            `Beam: ${state.beamReachedReceiver ? "LINKED \u2713" : "Unlinked"}`,
+            x,
+            y
+          );
+          y += 20;
+        }
+
+        // Portal status
+        const portalOpenNow = state.portalOpen > 0.7;
+        ctx.fillStyle = portalOpenNow ? PALETTE.brassHighlight : PALETTE.ivoryDim;
+        ctx.fillText(`Portal: ${portalOpenNow ? "OPEN \u2713" : "Sealed"}`, x, y);
+        ctx.restore();
+      }
+
       function render() {
+        ctx.save();
+        if (state.shake > 0.1) {
+          const sx = (Math.random() - 0.5) * 2 * state.shake;
+          const sy = (Math.random() - 0.5) * 2 * state.shake;
+          ctx.translate(sx, sy);
+        }
+
         // Draw cached dim navy background + pocketwatch case
         ctx.drawImage(watchBuffer, 0, 0);
 
@@ -1874,11 +2014,15 @@
           renderTitle();
         } else if (state.mode === STATES.LEVEL) {
           renderLevel();
+          renderParticles();
+          renderObjectivesHUD();
         } else if (state.mode === STATES.WIN) {
           renderEndScreen("VICTORY", "The plainsphere is aligned.");
         } else if (state.mode === STATES.LOSE) {
           renderEndScreen("DEFEAT", "The mainspring has unwound.");
         }
+
+        ctx.restore();
       }
 
       function loop(now) {
