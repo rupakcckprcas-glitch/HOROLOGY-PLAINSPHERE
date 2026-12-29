@@ -48,6 +48,34 @@
       const PLAYER_RADIUS = 13;
       const WALL_HALF_THICKNESS = 5;
       const COIL_RADIUS = 16;
+      const TICK_ANGLE = Math.PI / 12; // 15 degrees per escapement tick
+
+      // Web Audio API tick synthesizer (no external files)
+      let audioCtx = null;
+      function playTickSound(side) {
+        try {
+          if (!audioCtx) {
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+          }
+          if (audioCtx.state === "suspended") {
+            audioCtx.resume();
+          }
+          const now = audioCtx.currentTime;
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = "triangle";
+          osc.frequency.setValueAtTime(side > 0 ? 1550 : 1220, now);
+          osc.frequency.exponentialRampToValueAtTime(320, now + 0.025);
+          gain.gain.setValueAtTime(0.14, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.032);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(now);
+          osc.stop(now + 0.035);
+        } catch (_) {
+          // Ignore audio errors if blocked by browser policy
+        }
+      }
 
       // Game states
       const STATES = {
@@ -144,6 +172,11 @@
         },
         showHitboxes: false,
         discAngle: 0,
+        wheelVel: 0,
+        lastTickIndex: 0,
+        forkSide: 1,
+        forkAngle: 0.22,
+        forkKick: 0,
         targetAngle: Math.PI / 3,
         lastAction: "None",
       };
@@ -160,6 +193,11 @@
         state.marker.angle = state.levelData.spawn.angle;
         state.marker.pulse = 0;
         state.discAngle = 0;
+        state.wheelVel = 0;
+        state.lastTickIndex = 0;
+        state.forkSide = 1;
+        state.forkAngle = 0.22;
+        state.forkKick = 0;
         state.targetAngle = safeIndex === 0 ? Math.PI / 3 : -Math.PI / 2;
         state.lastAction = `Loaded ${state.levelData.name}`;
       }
@@ -248,7 +286,8 @@
           let delta = ang - input.lastDragAngle;
           if (delta > Math.PI) delta -= Math.PI * 2;
           if (delta < -Math.PI) delta += Math.PI * 2;
-          state.discAngle += delta;
+          // Drag adds momentum to the escapement wheel
+          state.wheelVel = Math.max(-4.5, Math.min(4.5, state.wheelVel + delta * 18));
           input.lastDragAngle = ang;
           state.lastAction = "Dragging star wheel";
         }
@@ -281,8 +320,9 @@
         (e) => {
           if (state.mode !== STATES.LEVEL) return;
           e.preventDefault();
-          const step = e.deltaY > 0 ? 0.12 : -0.12;
-          state.discAngle += step;
+          const step = e.deltaY > 0 ? 0.95 : -0.95;
+          // Scroll adds spin momentum
+          state.wheelVel = Math.max(-4.5, Math.min(4.5, state.wheelVel + step));
           state.lastAction = "Scrolled star wheel";
         },
         { passive: false }
@@ -658,8 +698,31 @@
           state.marker.angle = Math.atan2(dy, dx) + Math.PI / 2;
         }
 
-        if (input.keys.has("KeyQ")) state.discAngle -= 1.2 * dt;
-        if (input.keys.has("KeyE")) state.discAngle += 1.2 * dt;
+        if (input.keys.has("KeyQ")) state.wheelVel -= 5.2 * dt;
+        if (input.keys.has("KeyE")) state.wheelVel += 5.2 * dt;
+
+        // Apply wheel momentum with damping
+        state.wheelVel *= Math.exp(-3.2 * dt);
+        if (Math.abs(state.wheelVel) < 0.008) state.wheelVel = 0;
+        state.wheelVel = Math.max(-4.5, Math.min(4.5, state.wheelVel));
+        state.discAngle += state.wheelVel * dt;
+
+        // Escapement pallet releases 15° (TICK_ANGLE) per tick
+        const tickIndex = Math.round(state.discAngle / TICK_ANGLE);
+        if (tickIndex !== state.lastTickIndex) {
+          state.lastTickIndex = tickIndex;
+          state.forkSide *= -1;
+          state.forkKick = 1;
+          playTickSound(state.forkSide);
+          state.lastAction = `Tick (${tickIndex * 15}\u00B0)`;
+        }
+
+        // Smoothly animate pallet fork toward current side with brief recoil kick
+        const targetForkAngle = state.forkSide * 0.24;
+        state.forkAngle += (targetForkAngle - state.forkAngle) * Math.min(1, dt * 18);
+        if (state.forkKick > 0) {
+          state.forkKick = Math.max(0, state.forkKick - dt * 6);
+        }
 
         // Resolve collisions (two passes so corner sliding stays stable)
         if (state.levelData) {
@@ -1007,6 +1070,46 @@
         ctx.lineTo(Math.cos(t1.angle) * t1.r, Math.sin(t1.angle) * t1.r);
         ctx.stroke();
         ctx.setLineDash([]);
+        ctx.restore();
+
+        // 5. Animated escapement pallet fork at top of star wheel rim
+        ctx.save();
+        ctx.translate(cx, cy - discR - 8);
+        ctx.rotate(state.forkAngle);
+
+        // Anchor arms reaching down to the 15° rim teeth
+        ctx.strokeStyle = state.forkKick > 0.2 ? PALETTE.brassHighlight : PALETTE.brassLight;
+        ctx.lineWidth = 3.5;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(-16, 12);
+        ctx.lineTo(-12, 2);
+        ctx.lineTo(0, 0);
+        ctx.lineTo(12, 2);
+        ctx.lineTo(16, 12);
+        ctx.stroke();
+
+        // Fork lever stem
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(0, -14);
+        ctx.stroke();
+
+        // Pallet jewels (left & right)
+        ctx.fillStyle = PALETTE.ivory;
+        ctx.beginPath();
+        ctx.arc(-16, 12, 3, 0, Math.PI * 2);
+        ctx.arc(16, 12, 3, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Pivot pin
+        ctx.beginPath();
+        ctx.arc(0, 0, 4, 0, Math.PI * 2);
+        ctx.fillStyle = PALETTE.navyDeep;
+        ctx.fill();
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = PALETTE.brassHighlight;
+        ctx.stroke();
         ctx.restore();
       }
 
