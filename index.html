@@ -159,6 +159,9 @@
         levelData: null,
         elapsed: 0,
         levelTime: 0,
+        timeLeft: 120,
+        lives: 3,
+        invulnTimer: 0,
         lastTime: 0,
         // Simple marker controlled by WASD / Q/E / Space to verify controls
         marker: {
@@ -222,6 +225,9 @@
         state.level = state.levelData.id;
         state.mode = STATES.LEVEL;
         state.levelTime = 0;
+        state.timeLeft = 120;
+        state.lives = 3;
+        state.invulnTimer = 0;
         state.marker.x = state.levelData.spawn.x;
         state.marker.y = state.levelData.spawn.y;
         state.marker.angle = state.levelData.spawn.angle;
@@ -876,6 +882,15 @@
         }
 
         state.levelTime += dt;
+        state.timeLeft = Math.max(0, state.timeLeft - dt);
+        if (state.invulnTimer > 0) {
+          state.invulnTimer = Math.max(0, state.invulnTimer - dt);
+        }
+        if (state.timeLeft <= 0) {
+          setMode(STATES.LOSE);
+          state.lastAction = "Out of time!";
+          return;
+        }
 
         const moveSpeed = 210;
         const rotSpeed = 2.6;
@@ -1029,17 +1044,31 @@
             }
           }
 
-          // Check player collision with slipping mainspring coil (spawn area remains safe)
+          // Check player collision with mainspring coil (spawn area remains safe)
           const playerDistFromSpawn = Math.hypot(
             state.marker.x - state.levelData.spawn.x,
             state.marker.y - state.levelData.spawn.y
           );
-          if (playerDistFromSpawn > 36) {
-            const hitDist = Math.hypot(state.marker.x - mc.x, state.marker.y - mc.y);
+          if (playerDistFromSpawn > 36 && state.invulnTimer <= 0) {
+            const dxCoil = state.marker.x - mc.x;
+            const dyCoil = state.marker.y - mc.y;
+            const hitDist = Math.hypot(dxCoil, dyCoil);
             if (hitDist < PLAYER_RADIUS + mc.radius - 2) {
-              setMode(STATES.LOSE);
-              state.lastAction = "Struck by mainspring coil!";
-              return;
+              // Knockback away from the coil
+              const nx = hitDist > 0.001 ? dxCoil / hitDist : 1;
+              const ny = hitDist > 0.001 ? dyCoil / hitDist : 0;
+              state.marker.x += nx * 38;
+              state.marker.y += ny * 38;
+
+              state.lives -= 1;
+              state.invulnTimer = 1.0;
+              if (state.lives <= 0) {
+                state.lives = 0;
+                setMode(STATES.LOSE);
+                state.lastAction = "No lives left!";
+                return;
+              }
+              state.lastAction = `Coil hit! ${state.lives} lives left`;
             }
           }
         }
@@ -1615,12 +1644,13 @@
         const { x, y, angle, pulse } = state.marker;
 
         // Top HUD bar
-        ctx.font = "bold 17px Georgia, 'Times New Roman', serif";
-        ctx.fillStyle = PALETTE.ivory;
+        ctx.font = "bold 16px Georgia, 'Times New Roman', serif";
+        ctx.fillStyle = state.timeLeft < 20 ? "#ff7b54" : PALETTE.ivory;
         ctx.textAlign = "left";
         ctx.textBaseline = "top";
         const label = state.levelData ? state.levelData.name : `LEVEL ${state.level}`;
-        ctx.fillText(`${label}  |  TIME: ${state.levelTime.toFixed(1)}s`, 34, 28);
+        const hearts = "\u2665".repeat(state.lives) + "\u2661".repeat(Math.max(0, 3 - state.lives));
+        ctx.fillText(`${label}  |  TIME: ${Math.ceil(state.timeLeft)}s  |  ${hearts}`, 34, 28);
 
         ctx.textAlign = "right";
         ctx.fillStyle = PALETTE.brassLight;
