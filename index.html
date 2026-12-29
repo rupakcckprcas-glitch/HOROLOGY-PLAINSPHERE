@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Horology Plainsphere</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background: #14110c;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      font-family: Georgia, "Times New Roman", serif;
+    }
+
+    canvas {
+      display: block;
+      width: 960px;
+      height: 640px;
+      max-width: 100vw;
+      max-height: 100vh;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.75);
+      border-radius: 6px;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas" width="960" height="640"></canvas>
+
+  <script>
+    (function () {
+      const canvas = document.getElementById("canvas");
+      const ctx = canvas.getContext("2d");
+
+      const WIDTH = 960;
+      const HEIGHT = 640;
+
+      // Simulation state
+      const state = {
+        elapsed: 0,
+        lastTime: 0,
+      };
+
+      // Pre-render the static brushed-brass background to an offscreen canvas
+      const brassBuffer = document.createElement("canvas");
+      brassBuffer.width = WIDTH;
+      brassBuffer.height = HEIGHT;
+      const bctx = brassBuffer.getContext("2d");
+
+      function buildBrassBackground() {
+        // Base metallic brass gradient
+        const baseGrad = bctx.createLinearGradient(0, 0, WIDTH, HEIGHT);
+        baseGrad.addColorStop(0.0, "#7a5b20");
+        baseGrad.addColorStop(0.25, "#c9a24b");
+        baseGrad.addColorStop(0.5, "#e6c97a");
+        baseGrad.addColorStop(0.75, "#b88e35");
+        baseGrad.addColorStop(1.0, "#634717");
+        bctx.fillStyle = baseGrad;
+        bctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+        // Warm center sheen
+        const sheen = bctx.createRadialGradient(
+          WIDTH * 0.5,
+          HEIGHT * 0.45,
+          40,
+          WIDTH * 0.5,
+          HEIGHT * 0.5,
+          WIDTH * 0.65
+        );
+        sheen.addColorStop(0.0, "rgba(255, 240, 185, 0.35)");
+        sheen.addColorStop(0.55, "rgba(255, 225, 140, 0.08)");
+        sheen.addColorStop(1.0, "rgba(35, 22, 6, 0.5)");
+        bctx.fillStyle = sheen;
+        bctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+        // Subtle brushed-metal grain
+        for (let y = 0; y < HEIGHT; y += 2) {
+          const alpha = ((Math.sin(y * 12.9898) * 43758.5453) % 1);
+          const norm = Math.abs(alpha);
+          bctx.fillStyle = norm > 0.5
+            ? "rgba(255, 248, 215, 0.035)"
+            : "rgba(55, 38, 12, 0.04)";
+          bctx.fillRect(0, y, WIDTH, 1);
+        }
+
+        // Outer beveled border
+        bctx.strokeStyle = "rgba(48, 32, 8, 0.65)";
+        bctx.lineWidth = 4;
+        bctx.strokeRect(20, 20, WIDTH - 40, HEIGHT - 40);
+
+        // Inner engraved hairline
+        bctx.strokeStyle = "rgba(255, 238, 180, 0.45)";
+        bctx.lineWidth = 1.5;
+        bctx.strokeRect(28, 28, WIDTH - 56, HEIGHT - 56);
+
+        // Corner rivets
+        const rivets = [
+          [44, 44],
+          [WIDTH - 44, 44],
+          [44, HEIGHT - 44],
+          [WIDTH - 44, HEIGHT - 44],
+        ];
+        for (const [rx, ry] of rivets) {
+          const rGrad = bctx.createRadialGradient(rx - 2, ry - 2, 1, rx, ry, 7);
+          rGrad.addColorStop(0, "#fff0bd");
+          rGrad.addColorStop(0.5, "#b0842c");
+          rGrad.addColorStop(1, "#3b2809");
+          bctx.beginPath();
+          bctx.arc(rx, ry, 7, 0, Math.PI * 2);
+          bctx.fillStyle = rGrad;
+          bctx.fill();
+        }
+      }
+
+      buildBrassBackground();
+
+      function update(dt) {
+        state.elapsed += dt;
+      }
+
+      function render() {
+        // Draw cached brass plate
+        ctx.drawImage(brassBuffer, 0, 0);
+
+        // Engraved decorative rule above & below title
+        const cx = WIDTH / 2;
+        const cy = HEIGHT / 2;
+
+        ctx.strokeStyle = "rgba(52, 34, 8, 0.55)";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(cx - 260, cy - 58);
+        ctx.lineTo(cx + 260, cy - 58);
+        ctx.moveTo(cx - 260, cy + 44);
+        ctx.lineTo(cx + 260, cy + 44);
+        ctx.stroke();
+
+        // Main title (engraved highlight + dark ink)
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.font = "bold 52px Georgia, 'Times New Roman', serif";
+
+        // Light bottom bevel
+        ctx.fillStyle = "rgba(255, 240, 185, 0.45)";
+        ctx.fillText("HOROLOGY PLAINSPHERE", cx, cy - 6 + 2);
+
+        // Engraved dark text
+        ctx.fillStyle = "#2b1d07";
+        ctx.fillText("HOROLOGY PLAINSPHERE", cx, cy - 6);
+
+        // Subtitle
+        ctx.font = "italic 19px Georgia, 'Times New Roman', serif";
+        ctx.fillStyle = "rgba(43, 29, 7, 0.8)";
+        ctx.fillText("Phase 1 \u2014 Setup", cx, cy + 72);
+      }
+
+      function loop(now) {
+        if (!state.lastTime) {
+          state.lastTime = now;
+        }
+        // Delta time in seconds, clamped to avoid large spikes on tab switch
+        const dt = Math.min((now - state.lastTime) / 1000, 0.1);
+        state.lastTime = now;
+
+        update(dt);
+        render();
+
+        requestAnimationFrame(loop);
+      }
+
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>
