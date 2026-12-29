@@ -263,6 +263,7 @@
       }
 
       function loadLevel(index) {
+        clearInputs();
         const safeIndex = Math.max(0, Math.min(LEVELS.length - 1, index));
         state.levelIndex = safeIndex;
         state.levelData = cloneLevel(LEVELS[safeIndex]);
@@ -303,8 +304,20 @@
         state.lastAction = "Level restarted (fresh state)";
       }
 
+      function clearInputs() {
+        input.keys.clear();
+        input.mouseDown = false;
+        input.draggingWheel = false;
+      }
+
       function setMode(newMode) {
+        clearInputs();
         state.mode = newMode;
+        state.wheelVel = 0;
+        state.shake = 0;
+        if (newMode !== STATES.LEVEL) {
+          state.invulnTimer = 0;
+        }
       }
 
       function getCanvasPoint(e) {
@@ -1166,23 +1179,35 @@
         const cx = WIDTH / 2;
         const cy = HEIGHT / 2 + 12;
 
-        // Subtle dark plate behind title for crisp legibility over gears
+        // Polished dark navy & brass title card
         ctx.save();
-        ctx.fillStyle = "rgba(11, 17, 28, 0.72)";
+        ctx.fillStyle = "rgba(11, 17, 28, 0.84)";
         ctx.beginPath();
-        ctx.roundRect(cx - 290, cy - 52, 580, 102, 10);
+        ctx.roundRect(cx - 300, cy - 88, 600, 184, 12);
         ctx.fill();
-        ctx.strokeStyle = "rgba(232, 203, 126, 0.65)";
-        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = PALETTE.brassLight;
+        ctx.lineWidth = 2;
         ctx.stroke();
+
+        ctx.strokeStyle = "rgba(232, 203, 126, 0.35)";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(cx - 288, cy - 76, 576, 160);
         ctx.restore();
 
         drawEngravedText(
           "HOROLOGY PLAINSPHERE",
           cx,
-          cy - 14,
+          cy - 38,
           "bold 40px Georgia, 'Times New Roman', serif",
           PALETTE.brassHighlight
+        );
+
+        drawEngravedText(
+          "Align the Star Wheel  \u2022  Route the Light  \u2022  Enter the Sky Portal",
+          cx,
+          cy - 2,
+          "italic 15px Georgia, 'Times New Roman', serif",
+          PALETTE.ivoryDim
         );
 
         const blink = 0.55 + 0.45 * Math.sin(state.elapsed * 3.2);
@@ -1191,17 +1216,17 @@
         drawEngravedText(
           "Press ENTER to Start",
           cx,
-          cy + 26,
-          "bold 18px Georgia, 'Times New Roman', serif",
+          cy + 40,
+          "bold 20px Georgia, 'Times New Roman', serif",
           PALETTE.ivory
         );
         ctx.restore();
 
         drawEngravedText(
-          "WASD Move  |  Q/E Rotate  |  Space Action  |  Mouse Aim  |  R Restart",
+          "WASD / Arrows: Move   |   Q/E, Scroll, Drag: Spin   |   Space: Switch   |   F: Hitboxes   |   R: Restart",
           cx,
-          HEIGHT - 32,
-          "14px Georgia, 'Times New Roman', serif",
+          HEIGHT - 28,
+          "13px Georgia, 'Times New Roman', serif",
           PALETTE.ivoryDim
         );
       }
@@ -1916,22 +1941,37 @@
         const cy = HEIGHT / 2 + 12;
 
         ctx.save();
-        ctx.fillStyle = "rgba(11, 17, 28, 0.8)";
+        ctx.fillStyle = "rgba(11, 17, 28, 0.88)";
         ctx.beginPath();
-        ctx.roundRect(cx - 250, cy - 78, 500, 168, 12);
+        ctx.roundRect(cx - 270, cy - 102, 540, 214, 12);
         ctx.fill();
         ctx.strokeStyle = PALETTE.brassLight;
         ctx.lineWidth = 2;
         ctx.stroke();
+
+        ctx.strokeStyle = "rgba(232, 203, 126, 0.35)";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(cx - 258, cy - 90, 516, 190);
         ctx.restore();
 
-        drawEngravedText(heading, cx, cy - 26, "bold 48px Georgia, 'Times New Roman', serif", PALETTE.brassHighlight);
-        drawEngravedText(subtitle, cx, cy + 26, "italic 20px Georgia, 'Times New Roman', serif", PALETTE.ivory);
+        drawEngravedText(heading, cx, cy - 48, "bold 46px Georgia, 'Times New Roman', serif", PALETTE.brassHighlight);
+        drawEngravedText(subtitle, cx, cy - 6, "italic 18px Georgia, 'Times New Roman', serif", PALETTE.ivory);
+
+        const stats = `Level ${state.level}   |   Time Left: ${Math.ceil(state.timeLeft)}s   |   Lives: ${state.lives}/3`;
+        drawEngravedText(stats, cx, cy + 28, "14px Georgia, 'Times New Roman', serif", PALETTE.brassLight);
+
         drawEngravedText(
-          "ENTER: Play Again  |  R: Restart Level",
+          "ENTER: New Game   |   R: Restart Level",
           cx,
-          cy + 62,
-          "15px Georgia, 'Times New Roman', serif",
+          cy + 66,
+          "bold 16px Georgia, 'Times New Roman', serif",
+          PALETTE.ivory
+        );
+        drawEngravedText(
+          "WASD / Arrows Move  |  Q/E, Scroll, Drag Spin  |  Space Switch",
+          cx,
+          HEIGHT - 28,
+          "13px Georgia, 'Times New Roman', serif",
           PALETTE.ivoryDim
         );
       }
