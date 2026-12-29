@@ -48,6 +48,7 @@
       const PLAYER_RADIUS = 13;
       const WALL_HALF_THICKNESS = 5;
       const COIL_RADIUS = 16;
+      const PORTAL_RADIUS = 24;
       const TICK_ANGLE = Math.PI / 12; // 15 degrees per escapement tick
 
       // Web Audio API tick synthesizer (no external files)
@@ -180,6 +181,7 @@
         targetAngle: Math.PI / 3,
         starsAligned: false,
         revealGlow: 0,
+        portalOpen: 0,
         lastAction: "None",
       };
 
@@ -202,6 +204,7 @@
         state.forkKick = 0;
         state.starsAligned = false;
         state.revealGlow = 0;
+        state.portalOpen = 0;
         state.targetAngle = safeIndex === 0 ? Math.PI / 3 : -Math.PI / 2;
         state.lastAction = `Loaded ${state.levelData.name}`;
       }
@@ -737,6 +740,27 @@
         const glowTarget = state.starsAligned ? 1 : 0;
         state.revealGlow += (glowTarget - state.revealGlow) * Math.min(1, dt * 5);
 
+        // Open sky portal after the reveal
+        if (state.starsAligned) {
+          state.portalOpen = Math.min(1, state.portalOpen + dt * 1.4);
+        } else {
+          state.portalOpen = Math.max(0, state.portalOpen - dt * 1.8);
+        }
+
+        // Entering the open sky portal completes the level
+        if (state.portalOpen > 0.7) {
+          const pd = Math.hypot(state.marker.x - WATCH_CX, state.marker.y - WATCH_CY);
+          if (pd <= PORTAL_RADIUS + PLAYER_RADIUS * 0.4) {
+            if (state.levelIndex < LEVELS.length - 1) {
+              loadLevel(state.levelIndex + 1);
+              state.lastAction = "Entered Sky Portal -> Level 2";
+            } else {
+              setMode(STATES.WIN);
+              state.lastAction = "Entered Sky Portal -> Victory!";
+            }
+          }
+        }
+
         // Resolve collisions (two passes so corner sliding stays stable)
         if (state.levelData) {
           for (let pass = 0; pass < 2; pass++) {
@@ -1182,6 +1206,40 @@
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
           ctx.fillText("CONSTELLATION ALIGNED", cx, cy + discR - 22);
+          ctx.restore();
+        }
+
+        // 4c. Sky Portal (opens in center after constellation reveal)
+        if (state.portalOpen > 0.02) {
+          const pr = PORTAL_RADIUS * state.portalOpen;
+          ctx.save();
+          ctx.translate(cx, cy);
+
+          // Outer aura
+          ctx.shadowColor = "#8be9fd";
+          ctx.shadowBlur = 24 * state.portalOpen;
+          const pGrad = ctx.createRadialGradient(0, 0, 2, 0, 0, pr);
+          pGrad.addColorStop(0.0, "#ffffff");
+          pGrad.addColorStop(0.35, "rgba(139, 233, 253, 0.9)");
+          pGrad.addColorStop(0.7, "rgba(24, 58, 112, 0.85)");
+          pGrad.addColorStop(1.0, "rgba(10, 18, 36, 0.0)");
+
+          ctx.beginPath();
+          ctx.arc(0, 0, pr + 6, 0, Math.PI * 2);
+          ctx.fillStyle = pGrad;
+          ctx.fill();
+
+          // Swirling celestial ring
+          ctx.shadowBlur = 0;
+          ctx.rotate(state.elapsed * 2.1);
+          ctx.strokeStyle = `rgba(255, 241, 194, ${0.85 * state.portalOpen})`;
+          ctx.lineWidth = 2;
+          ctx.setLineDash([7, 6]);
+          ctx.beginPath();
+          ctx.arc(0, 0, pr * 0.78, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
           ctx.restore();
         }
 
