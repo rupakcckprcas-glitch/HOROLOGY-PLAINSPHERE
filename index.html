@@ -101,22 +101,14 @@
         {
           id: 1,
           name: "I. First Alignment",
-          spawn: { x: 480, y: 332, angle: 0 },
+          spawn: { x: 480, y: 412, angle: 0 },
           walls: [
-            { x1: 350, y1: 270, x2: 430, y2: 270 },
-            { x1: 530, y1: 390, x2: 610, y2: 390 },
+            { x1: 375, y1: 280, x2: 425, y2: 280 },
+            { x1: 535, y1: 280, x2: 585, y2: 280 },
           ],
-          switches: [
-            { id: "s1", x: 560, y: 275, radius: 14, active: false },
-          ],
-          mirrors: [
-            { id: "m1", x: 480, y: 235, length: 56, angle: Math.PI / 4, rotatable: true },
-            { id: "m2", x: 395, y: 380, length: 56, angle: -Math.PI / 4, rotatable: true },
-          ],
-          coils: [
-            { id: "c1", x: 375, y: 332, role: "emitter", angle: 0, powered: true },
-            { id: "c2", x: 585, y: 332, role: "receiver", angle: Math.PI, powered: false },
-          ],
+          switches: [],
+          mirrors: [],
+          coils: [],
         },
         {
           id: 2,
@@ -1298,6 +1290,20 @@
         ctx.textAlign = "right";
         ctx.fillStyle = PALETTE.brassLight;
         ctx.fillText("1/2: Level  |  F: Hitboxes  |  R: Restart", WIDTH - 34, 28);
+
+        // Short step-by-step hint banner for Level 1
+        if (state.level === 1) {
+          const hint = state.starsAligned
+            ? "Step 2: Walk into the glowing Sky Portal (WASD / Arrows)"
+            : "Step 1: Spin the star wheel (Q/E, scroll, or drag) to reveal both stars";
+          ctx.save();
+          ctx.font = "italic 14px Georgia, 'Times New Roman', serif";
+          ctx.fillStyle = PALETTE.brassHighlight;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "top";
+          ctx.fillText(hint, WIDTH / 2, 54);
+          ctx.restore();
+        }
 
         // Render star disc plainsphere with degree marks, constellation nodes & target clue
         renderPlainsphere();
