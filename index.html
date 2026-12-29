@@ -180,8 +180,40 @@
         portalOpen: 0,
         beamSegments: [],
         beamReachedReceiver: false,
+        mainspringCoils: [],
         lastAction: "None",
       };
+
+      function createMainspringCoils(spawn) {
+        // Three patrolling/slipping mainspring coils, positioned clear of spawn
+        const basePoints = [
+          { x: 380, y: 245, tx: 465, ty: 245 },
+          { x: 580, y: 245, tx: 580, ty: 330 },
+          { x: 365, y: 345, tx: 445, ty: 355 },
+        ];
+        return basePoints.map((p, i) => {
+          // Ensure spawn area stays clear
+          let x = p.x;
+          let y = p.y;
+          const ds = Math.hypot(x - spawn.x, y - spawn.y);
+          if (ds < 68) {
+            y = Math.max(210, y - 70);
+          }
+          return {
+            id: `mc${i + 1}`,
+            x,
+            y,
+            radius: 11,
+            homeX: x,
+            homeY: y,
+            targetX: p.tx,
+            targetY: p.ty,
+            phase: "idle", // idle -> warn -> slip
+            timer: 1.2 + i * 0.7,
+            dir: 1,
+          };
+        });
+      }
 
       function loadLevel(index) {
         const safeIndex = Math.max(0, Math.min(LEVELS.length - 1, index));
@@ -205,6 +237,7 @@
         state.portalOpen = 0;
         state.beamSegments = [];
         state.beamReachedReceiver = false;
+        state.mainspringCoils = createMainspringCoils(state.levelData.spawn);
         state.targetAngle = safeIndex === 0 ? Math.PI / 3 : -Math.PI / 2;
         state.lastAction = `Loaded ${state.levelData.name}`;
       }
@@ -964,6 +997,53 @@
           }
         }
 
+        // Update three moving mainspring coils (idle -> warn -> slip)
+        for (const mc of state.mainspringCoils) {
+          mc.timer -= dt;
+          if (mc.phase === "idle") {
+            if (mc.timer <= 0) {
+              mc.phase = "warn";
+              mc.timer = 0.85; // Brief warning before slipping
+            }
+          } else if (mc.phase === "warn") {
+            if (mc.timer <= 0) {
+              mc.phase = "slip";
+              mc.timer = 0.55;
+            }
+          } else if (mc.phase === "slip") {
+            const destX = mc.dir > 0 ? mc.targetX : mc.homeX;
+            const destY = mc.dir > 0 ? mc.targetY : mc.homeY;
+            const ddx = destX - mc.x;
+            const ddy = destY - mc.y;
+            const dist = Math.hypot(ddx, ddy);
+            const slipSpeed = 210;
+            if (dist > 2) {
+              const step = Math.min(dist, slipSpeed * dt);
+              mc.x += (ddx / dist) * step;
+              mc.y += (ddy / dist) * step;
+            }
+            if (mc.timer <= 0 || dist <= 2) {
+              mc.dir *= -1;
+              mc.phase = "idle";
+              mc.timer = 1.4;
+            }
+          }
+
+          // Check player collision with slipping mainspring coil (spawn area remains safe)
+          const playerDistFromSpawn = Math.hypot(
+            state.marker.x - state.levelData.spawn.x,
+            state.marker.y - state.levelData.spawn.y
+          );
+          if (playerDistFromSpawn > 36) {
+            const hitDist = Math.hypot(state.marker.x - mc.x, state.marker.y - mc.y);
+            if (hitDist < PLAYER_RADIUS + mc.radius - 2) {
+              setMode(STATES.LOSE);
+              state.lastAction = "Struck by mainspring coil!";
+              return;
+            }
+          }
+        }
+
         // Decay space pulse
         if (state.marker.pulse > 0) {
           state.marker.pulse = Math.max(0, state.marker.pulse - dt * 2.5);
@@ -1490,6 +1570,47 @@
         ctx.restore();
       }
 
+      function renderMainspringCoils() {
+        for (const mc of state.mainspringCoils) {
+          ctx.save();
+          ctx.translate(mc.x, mc.y);
+
+          // Warning ring before slipping
+          if (mc.phase === "warn") {
+            const pulse = 0.5 + 0.5 * Math.sin(state.elapsed * 22);
+            ctx.beginPath();
+            ctx.arc(0, 0, mc.radius + 7 + pulse * 5, 0, Math.PI * 2);
+            ctx.strokeStyle = `rgba(255, 110, 80, ${0.45 + pulse * 0.5})`;
+            ctx.lineWidth = 2.5;
+            ctx.stroke();
+          }
+
+          // Coiled spring body
+          ctx.beginPath();
+          ctx.arc(0, 0, mc.radius, 0, Math.PI * 2);
+          ctx.fillStyle = mc.phase === "slip" ? "#8b1e16" : PALETTE.navyDeep;
+          ctx.fill();
+          ctx.lineWidth = 2.2;
+          ctx.strokeStyle = mc.phase === "warn" ? "#ff7b54" : PALETTE.brassLight;
+          ctx.stroke();
+
+          // Inner spiral coil line
+          ctx.beginPath();
+          ctx.strokeStyle = mc.phase === "slip" ? PALETTE.brassHighlight : PALETTE.brassMid;
+          ctx.lineWidth = 1.6;
+          for (let t = 0; t <= Math.PI * 4.5; t += 0.35) {
+            const sr = (t / (Math.PI * 4.5)) * (mc.radius - 2.5);
+            const sx = Math.cos(t + state.elapsed * (mc.phase === "slip" ? 12 : 2)) * sr;
+            const sy = Math.sin(t + state.elapsed * (mc.phase === "slip" ? 12 : 2)) * sr;
+            if (t === 0) ctx.moveTo(sx, sy);
+            else ctx.lineTo(sx, sy);
+          }
+          ctx.stroke();
+
+          ctx.restore();
+        }
+      }
+
       function renderLevel() {
         const { x, y, angle, pulse } = state.marker;
 
@@ -1524,6 +1645,9 @@
 
         // Render level data objects (walls, switches, mirrors, coils)
         renderLevelEntities(state.levelData);
+
+        // Render three moving mainspring coil hazards
+        renderMainspringCoils();
 
         // Render reflected light beam after reveal
         renderLightBeam();
