@@ -43,11 +43,132 @@
       const WIDTH = 960;
       const HEIGHT = 640;
 
+      // Game states
+      const STATES = {
+        TITLE: "title",
+        LEVEL: "level",
+        WIN: "win",
+        LOSE: "lose",
+      };
+
+      // Input state
+      const input = {
+        keys: new Set(),
+        mouseX: WIDTH / 2,
+        mouseY: HEIGHT / 2,
+        mouseDown: false,
+      };
+
       // Simulation state
       const state = {
+        mode: STATES.TITLE,
+        level: 1,
         elapsed: 0,
+        levelTime: 0,
         lastTime: 0,
+        // Simple marker controlled by WASD / Q/E / Space to verify controls
+        marker: {
+          x: WIDTH / 2,
+          y: HEIGHT / 2,
+          angle: 0,
+          pulse: 0,
+        },
+        lastAction: "None",
       };
+
+      function startGame() {
+        state.mode = STATES.LEVEL;
+        state.level = 1;
+        resetLevel();
+      }
+
+      function resetLevel() {
+        state.mode = STATES.LEVEL;
+        state.levelTime = 0;
+        state.marker.x = WIDTH / 2;
+        state.marker.y = HEIGHT / 2;
+        state.marker.angle = 0;
+        state.marker.pulse = 0;
+        state.lastAction = "Level restarted";
+      }
+
+      function setMode(newMode) {
+        state.mode = newMode;
+      }
+
+      function getCanvasPoint(e) {
+        const rect = canvas.getBoundingClientRect();
+        const scaleX = WIDTH / rect.width;
+        const scaleY = HEIGHT / rect.height;
+        return {
+          x: (e.clientX - rect.left) * scaleX,
+          y: (e.clientY - rect.top) * scaleY,
+        };
+      }
+
+      // Keyboard listeners
+      window.addEventListener("keydown", (e) => {
+        const code = e.code;
+
+        if (
+          code === "Space" ||
+          code === "Enter" ||
+          code === "ArrowUp" ||
+          code === "ArrowDown" ||
+          code === "ArrowLeft" ||
+          code === "ArrowRight"
+        ) {
+          e.preventDefault();
+        }
+
+        const isRepeat = e.repeat;
+        input.keys.add(code);
+
+        if (!isRepeat) {
+          if (code === "Enter") {
+            if (state.mode === STATES.TITLE || state.mode === STATES.WIN || state.mode === STATES.LOSE) {
+              startGame();
+            }
+          } else if (code === "KeyR") {
+            if (state.mode === STATES.LEVEL || state.mode === STATES.WIN || state.mode === STATES.LOSE) {
+              resetLevel();
+            }
+          } else if (code === "Space" && state.mode === STATES.LEVEL) {
+            state.marker.pulse = 1;
+            state.lastAction = "Space pressed";
+          }
+        }
+      });
+
+      window.addEventListener("keyup", (e) => {
+        input.keys.delete(e.code);
+      });
+
+      window.addEventListener("blur", () => {
+        input.keys.clear();
+        input.mouseDown = false;
+      });
+
+      // Mouse listeners
+      canvas.addEventListener("mousemove", (e) => {
+        const pt = getCanvasPoint(e);
+        input.mouseX = pt.x;
+        input.mouseY = pt.y;
+      });
+
+      canvas.addEventListener("mousedown", (e) => {
+        const pt = getCanvasPoint(e);
+        input.mouseX = pt.x;
+        input.mouseY = pt.y;
+        input.mouseDown = true;
+        if (state.mode === STATES.LEVEL) {
+          state.lastAction = "Mouse click";
+        }
+      });
+
+      window.addEventListener("mouseup", () => {
+        input.mouseDown = false;
+      });
 
       // Pre-render the static brushed-brass background to an offscreen canvas
       const brassBuffer = document.createElement("canvas");
@@ -124,42 +245,212 @@
 
       function update(dt) {
         state.elapsed += dt;
+
+        if (state.mode !== STATES.LEVEL) {
+          return;
+        }
+
+        state.levelTime += dt;
+
+        const moveSpeed = 240;
+        const rotSpeed = 2.6;
+        let dx = 0;
+        let dy = 0;
+
+        if (input.keys.has("KeyW")) dy -= 1;
+        if (input.keys.has("KeyS")) dy += 1;
+        if (input.keys.has("KeyA")) dx -= 1;
+        if (input.keys.has("KeyD")) dx += 1;
+
+        if (dx !== 0 || dy !== 0) {
+          const len = Math.hypot(dx, dy);
+          state.marker.x += (dx / len) * moveSpeed * dt;
+          state.marker.y += (dy / len) * moveSpeed * dt;
+        }
+
+        if (input.keys.has("KeyQ")) state.marker.angle -= rotSpeed * dt;
+        if (input.keys.has("KeyE")) state.marker.angle += rotSpeed * dt;
+
+        // Keep marker inside the engraved inner frame
+        state.marker.x = Math.max(56, Math.min(WIDTH - 56, state.marker.x));
+        state.marker.y = Math.max(56, Math.min(HEIGHT - 56, state.marker.y));
+
+        // Decay space pulse
+        if (state.marker.pulse > 0) {
+          state.marker.pulse = Math.max(0, state.marker.pulse - dt * 2.5);
+        }
       }
 
-      function render() {
-        // Draw cached brass plate
-        ctx.drawImage(brassBuffer, 0, 0);
+      function drawEngravedText(text, x, y, font, color = "#2b1d07") {
+        ctx.font = font;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = "rgba(255, 240, 185, 0.45)";
+        ctx.fillText(text, x, y + 2);
+        ctx.fillStyle = color;
+        ctx.fillText(text, x, y);
+      }
 
-        // Engraved decorative rule above & below title
+      function renderTitle() {
         const cx = WIDTH / 2;
         const cy = HEIGHT / 2;
 
         ctx.strokeStyle = "rgba(52, 34, 8, 0.55)";
         ctx.lineWidth = 1.5;
         ctx.beginPath();
-        ctx.moveTo(cx - 260, cy - 58);
-        ctx.lineTo(cx + 260, cy - 58);
-        ctx.moveTo(cx - 260, cy + 44);
-        ctx.lineTo(cx + 260, cy + 44);
+        ctx.moveTo(cx - 260, cy - 64);
+        ctx.lineTo(cx + 260, cy - 64);
+        ctx.moveTo(cx - 260, cy + 38);
+        ctx.lineTo(cx + 260, cy + 38);
         ctx.stroke();
 
-        // Main title (engraved highlight + dark ink)
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.font = "bold 52px Georgia, 'Times New Roman', serif";
+        drawEngravedText(
+          "HOROLOGY PLAINSPHERE",
+          cx,
+          cy - 12,
+          "bold 52px Georgia, 'Times New Roman', serif"
+        );
 
-        // Light bottom bevel
-        ctx.fillStyle = "rgba(255, 240, 185, 0.45)";
-        ctx.fillText("HOROLOGY PLAINSPHERE", cx, cy - 6 + 2);
+        const blink = 0.55 + 0.45 * Math.sin(state.elapsed * 3.2);
+        ctx.save();
+        ctx.globalAlpha = blink;
+        drawEngravedText(
+          "Press ENTER to Start",
+          cx,
+          cy + 82,
+          "bold 22px Georgia, 'Times New Roman', serif"
+        );
+        ctx.restore();
 
-        // Engraved dark text
+        drawEngravedText(
+          "WASD Move  |  Q/E Rotate  |  Space Action  |  Mouse Aim  |  R Restart",
+          cx,
+          HEIGHT - 64,
+          "15px Georgia, 'Times New Roman', serif",
+          "rgba(43, 29, 7, 0.8)"
+        );
+      }
+
+      function renderLevel() {
+        const { x, y, angle, pulse } = state.marker;
+
+        // Top HUD bar
+        ctx.font = "bold 17px Georgia, 'Times New Roman', serif";
         ctx.fillStyle = "#2b1d07";
-        ctx.fillText("HOROLOGY PLAINSPHERE", cx, cy - 6);
+        ctx.textAlign = "left";
+        ctx.textBaseline = "top";
+        ctx.fillText(`LEVEL ${state.level}  |  TIME: ${state.levelTime.toFixed(1)}s`, 46, 42);
 
-        // Subtitle
-        ctx.font = "italic 19px Georgia, 'Times New Roman', serif";
-        ctx.fillStyle = "rgba(43, 29, 7, 0.8)";
-        ctx.fillText("Phase 1 \u2014 Setup", cx, cy + 72);
+        ctx.textAlign = "right";
+        ctx.fillText("R: Restart Level", WIDTH - 46, 42);
+
+        // Draw mouse crosshair
+        ctx.save();
+        ctx.strokeStyle = input.mouseDown ? "#7a1f16" : "rgba(43, 29, 7, 0.55)";
+        ctx.lineWidth = input.mouseDown ? 2 : 1.25;
+        ctx.beginPath();
+        ctx.arc(input.mouseX, input.mouseY, input.mouseDown ? 14 : 10, 0, Math.PI * 2);
+        ctx.moveTo(input.mouseX - 18, input.mouseY);
+        ctx.lineTo(input.mouseX + 18, input.mouseY);
+        ctx.moveTo(input.mouseX, input.mouseY - 18);
+        ctx.lineTo(input.mouseX, input.mouseY + 18);
+        ctx.stroke();
+        ctx.restore();
+
+        // Draw controllable brass pointer/dial marker
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(angle);
+
+        if (pulse > 0) {
+          ctx.beginPath();
+          ctx.arc(0, 0, 30 + (1 - pulse) * 32, 0, Math.PI * 2);
+          ctx.strokeStyle = `rgba(122, 31, 22, ${pulse * 0.7})`;
+          ctx.lineWidth = 3;
+          ctx.stroke();
+        }
+
+        ctx.beginPath();
+        ctx.arc(0, 0, 24, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(43, 29, 7, 0.14)";
+        ctx.fill();
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = "#2b1d07";
+        ctx.stroke();
+
+        // Direction needle
+        ctx.beginPath();
+        ctx.moveTo(0, -30);
+        ctx.lineTo(7, 8);
+        ctx.lineTo(-7, 8);
+        ctx.closePath();
+        ctx.fillStyle = "#2b1d07";
+        ctx.fill();
+        ctx.restore();
+
+        // Bottom live input readout
+        const held = [];
+        for (const [code, label] of [
+          ["KeyW", "W"],
+          ["KeyA", "A"],
+          ["KeyS", "S"],
+          ["KeyD", "D"],
+          ["KeyQ", "Q"],
+          ["KeyE", "E"],
+          ["Space", "SPACE"],
+        ]) {
+          if (input.keys.has(code)) held.push(label);
+        }
+        const keyText = held.length > 0 ? held.join(" + ") : "none";
+        const mouseText = `(${Math.round(input.mouseX)}, ${Math.round(input.mouseY)})${input.mouseDown ? " DOWN" : ""}`;
+
+        ctx.textAlign = "left";
+        ctx.textBaseline = "bottom";
+        ctx.font = "14px Georgia, 'Times New Roman', serif";
+        ctx.fillStyle = "rgba(43, 29, 7, 0.85)";
+        ctx.fillText(
+          `Keys: ${keyText}   |   Mouse: ${mouseText}   |   Last: ${state.lastAction}`,
+          46,
+          HEIGHT - 42
+        );
+      }
+
+      function renderEndScreen(heading, subtitle) {
+        const cx = WIDTH / 2;
+        const cy = HEIGHT / 2;
+
+        ctx.strokeStyle = "rgba(52, 34, 8, 0.55)";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(cx - 220, cy - 60);
+        ctx.lineTo(cx + 220, cy - 60);
+        ctx.moveTo(cx - 220, cy + 40);
+        ctx.lineTo(cx + 220, cy + 40);
+        ctx.stroke();
+
+        drawEngravedText(heading, cx, cy - 10, "bold 56px Georgia, 'Times New Roman', serif");
+        drawEngravedText(subtitle, cx, cy + 78, "italic 20px Georgia, 'Times New Roman', serif");
+        drawEngravedText(
+          "ENTER: Play Again  |  R: Restart Level",
+          cx,
+          cy + 118,
+          "16px Georgia, 'Times New Roman', serif"
+        );
+      }
+
+      function render() {
+        // Draw cached brass plate
+        ctx.drawImage(brassBuffer, 0, 0);
+
+        if (state.mode === STATES.TITLE) {
+          renderTitle();
+        } else if (state.mode === STATES.LEVEL) {
+          renderLevel();
+        } else if (state.mode === STATES.WIN) {
+          renderEndScreen("VICTORY", "The plainsphere is aligned.");
+        } else if (state.mode === STATES.LOSE) {
+          renderEndScreen("DEFEAT", "The mainspring has unwound.");
+        }
       }
 
       function loop(now) {
