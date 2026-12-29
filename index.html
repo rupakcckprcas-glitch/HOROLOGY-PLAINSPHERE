@@ -12,7 +12,7 @@
     }
 
     body {
-      background: #14110c;
+      background: #0d121c;
       min-height: 100vh;
       display: flex;
       align-items: center;
@@ -170,78 +170,290 @@
         input.mouseDown = false;
       });
 
-      // Pre-render the static brushed-brass background to an offscreen canvas
-      const brassBuffer = document.createElement("canvas");
-      brassBuffer.width = WIDTH;
-      brassBuffer.height = HEIGHT;
-      const bctx = brassBuffer.getContext("2d");
+      // Palette: brass, navy, ivory
+      const PALETTE = {
+        bgOuter: "#0b111c",
+        bgInner: "#182338",
+        navyDeep: "#101b30",
+        navyMid: "#1b2c4b",
+        brassDark: "#5c4215",
+        brassMid: "#b88e35",
+        brassLight: "#e8cb7e",
+        brassHighlight: "#fff1c2",
+        ivory: "#f2ead7",
+        ivoryDim: "#c8bea8",
+        inkDark: "#1b1408",
+      };
 
-      function buildBrassBackground() {
-        // Base metallic brass gradient
-        const baseGrad = bctx.createLinearGradient(0, 0, WIDTH, HEIGHT);
-        baseGrad.addColorStop(0.0, "#7a5b20");
-        baseGrad.addColorStop(0.25, "#c9a24b");
-        baseGrad.addColorStop(0.5, "#e6c97a");
-        baseGrad.addColorStop(0.75, "#b88e35");
-        baseGrad.addColorStop(1.0, "#634717");
-        bctx.fillStyle = baseGrad;
+      // Decorative meshing gears inside the pocketwatch movement
+      const gears = [
+        { ox: -95, oy: 45, outerR: 62, innerR: 50, teeth: 14, speed: 0.35, phase: 0, color: "#b88e35" },
+        { ox: 12, oy: 78, outerR: 48, innerR: 38, teeth: 11, speed: -0.445, phase: 0.25, color: "#d6b15c" },
+        { ox: 96, oy: 12, outerR: 56, innerR: 45, teeth: 13, speed: 0.376, phase: 0.1, color: "#9c7426" },
+        { ox: -22, oy: -72, outerR: 42, innerR: 33, teeth: 10, speed: -0.49, phase: 0.4, color: "#c8bea8" },
+      ];
+
+      // Pre-render the dim navy background and static pocketwatch case to an offscreen canvas
+      const watchBuffer = document.createElement("canvas");
+      watchBuffer.width = WIDTH;
+      watchBuffer.height = HEIGHT;
+      const bctx = watchBuffer.getContext("2d");
+
+      function buildWatchBackground() {
+        const cx = WIDTH / 2;
+        const cy = HEIGHT / 2 + 12;
+
+        // 1. Dim, clear navy background with soft radial glow
+        const bgGrad = bctx.createRadialGradient(cx, cy, 80, cx, cy, 560);
+        bgGrad.addColorStop(0.0, PALETTE.bgInner);
+        bgGrad.addColorStop(0.55, "#111929");
+        bgGrad.addColorStop(1.0, PALETTE.bgOuter);
+        bctx.fillStyle = bgGrad;
         bctx.fillRect(0, 0, WIDTH, HEIGHT);
 
-        // Warm center sheen
-        const sheen = bctx.createRadialGradient(
-          WIDTH * 0.5,
-          HEIGHT * 0.45,
-          40,
-          WIDTH * 0.5,
-          HEIGHT * 0.5,
-          WIDTH * 0.65
-        );
-        sheen.addColorStop(0.0, "rgba(255, 240, 185, 0.35)");
-        sheen.addColorStop(0.55, "rgba(255, 225, 140, 0.08)");
-        sheen.addColorStop(1.0, "rgba(35, 22, 6, 0.5)");
-        bctx.fillStyle = sheen;
-        bctx.fillRect(0, 0, WIDTH, HEIGHT);
-
-        // Subtle brushed-metal grain
-        for (let y = 0; y < HEIGHT; y += 2) {
-          const alpha = ((Math.sin(y * 12.9898) * 43758.5453) % 1);
-          const norm = Math.abs(alpha);
-          bctx.fillStyle = norm > 0.5
-            ? "rgba(255, 248, 215, 0.035)"
-            : "rgba(55, 38, 12, 0.04)";
-          bctx.fillRect(0, y, WIDTH, 1);
-        }
-
-        // Outer beveled border
-        bctx.strokeStyle = "rgba(48, 32, 8, 0.65)";
-        bctx.lineWidth = 4;
-        bctx.strokeRect(20, 20, WIDTH - 40, HEIGHT - 40);
-
-        // Inner engraved hairline
-        bctx.strokeStyle = "rgba(255, 238, 180, 0.45)";
+        // Subtle outer border hairline
+        bctx.strokeStyle = "rgba(232, 203, 126, 0.18)";
         bctx.lineWidth = 1.5;
-        bctx.strokeRect(28, 28, WIDTH - 56, HEIGHT - 56);
+        bctx.strokeRect(18, 18, WIDTH - 36, HEIGHT - 36);
 
-        // Corner rivets
-        const rivets = [
-          [44, 44],
-          [WIDTH - 44, 44],
-          [44, HEIGHT - 44],
-          [WIDTH - 44, HEIGHT - 44],
-        ];
-        for (const [rx, ry] of rivets) {
-          const rGrad = bctx.createRadialGradient(rx - 2, ry - 2, 1, rx, ry, 7);
-          rGrad.addColorStop(0, "#fff0bd");
-          rGrad.addColorStop(0.5, "#b0842c");
-          rGrad.addColorStop(1, "#3b2809");
+        // 2. Pocketwatch drop shadow
+        bctx.save();
+        bctx.beginPath();
+        bctx.arc(cx, cy + 12, 248, 0, Math.PI * 2);
+        bctx.fillStyle = "rgba(0, 0, 0, 0.45)";
+        bctx.fill();
+        bctx.restore();
+
+        // 3. Pocketwatch bow (top hanging ring)
+        bctx.save();
+        bctx.strokeStyle = PALETTE.brassLight;
+        bctx.lineWidth = 9;
+        bctx.beginPath();
+        bctx.arc(cx, cy - 268, 30, Math.PI * 0.18, Math.PI * 0.82, true);
+        bctx.stroke();
+
+        bctx.strokeStyle = PALETTE.brassDark;
+        bctx.lineWidth = 2;
+        bctx.beginPath();
+        bctx.arc(cx, cy - 268, 34, Math.PI * 0.18, Math.PI * 0.82, true);
+        bctx.stroke();
+        bctx.restore();
+
+        // 4. Winding crown & stem
+        const stemGrad = bctx.createLinearGradient(cx - 18, 0, cx + 18, 0);
+        stemGrad.addColorStop(0, PALETTE.brassDark);
+        stemGrad.addColorStop(0.45, PALETTE.brassHighlight);
+        stemGrad.addColorStop(1, PALETTE.brassDark);
+        bctx.fillStyle = stemGrad;
+        bctx.fillRect(cx - 14, cy - 262, 28, 28);
+
+        // Crown knob
+        const crownGrad = bctx.createLinearGradient(cx - 26, 0, cx + 26, 0);
+        crownGrad.addColorStop(0, PALETTE.brassDark);
+        crownGrad.addColorStop(0.35, PALETTE.brassLight);
+        crownGrad.addColorStop(0.65, PALETTE.brassHighlight);
+        crownGrad.addColorStop(1, PALETTE.brassDark);
+        bctx.fillStyle = crownGrad;
+        bctx.beginPath();
+        bctx.roundRect(cx - 26, cy - 278, 52, 22, 6);
+        bctx.fill();
+        bctx.strokeStyle = PALETTE.brassDark;
+        bctx.lineWidth = 1.5;
+        bctx.stroke();
+
+        // Crown knurling lines
+        bctx.strokeStyle = "rgba(56, 38, 10, 0.55)";
+        bctx.lineWidth = 1;
+        for (let kx = cx - 20; kx <= cx + 20; kx += 5) {
           bctx.beginPath();
-          bctx.arc(rx, ry, 7, 0, Math.PI * 2);
-          bctx.fillStyle = rGrad;
-          bctx.fill();
+          bctx.moveTo(kx, cy - 276);
+          bctx.lineTo(kx, cy - 258);
+          bctx.stroke();
         }
+
+        // 5. Outer brass case bezel
+        const caseGrad = bctx.createRadialGradient(
+          cx - 75,
+          cy - 85,
+          30,
+          cx,
+          cy,
+          255
+        );
+        caseGrad.addColorStop(0.0, PALETTE.brassHighlight);
+        caseGrad.addColorStop(0.28, PALETTE.brassLight);
+        caseGrad.addColorStop(0.65, PALETTE.brassMid);
+        caseGrad.addColorStop(1.0, PALETTE.brassDark);
+        bctx.beginPath();
+        bctx.arc(cx, cy, 246, 0, Math.PI * 2);
+        bctx.fillStyle = caseGrad;
+        bctx.fill();
+
+        // Bezel rim grooves
+        bctx.strokeStyle = PALETTE.brassDark;
+        bctx.lineWidth = 3;
+        bctx.stroke();
+
+        bctx.beginPath();
+        bctx.arc(cx, cy, 232, 0, Math.PI * 2);
+        bctx.strokeStyle = "rgba(255, 241, 194, 0.55)";
+        bctx.lineWidth = 1.5;
+        bctx.stroke();
+
+        // 6. Ivory chapter ring
+        bctx.beginPath();
+        bctx.arc(cx, cy, 220, 0, Math.PI * 2);
+        bctx.fillStyle = PALETTE.ivory;
+        bctx.fill();
+        bctx.strokeStyle = PALETTE.brassDark;
+        bctx.lineWidth = 2;
+        bctx.stroke();
+
+        // Minute ticks on ivory chapter ring
+        for (let i = 0; i < 60; i++) {
+          const a = (i / 60) * Math.PI * 2 - Math.PI / 2;
+          const isHour = i % 5 === 0;
+          const rOuter = 216;
+          const rInner = isHour ? 202 : 209;
+          bctx.beginPath();
+          bctx.moveTo(cx + Math.cos(a) * rInner, cy + Math.sin(a) * rInner);
+          bctx.lineTo(cx + Math.cos(a) * rOuter, cy + Math.sin(a) * rOuter);
+          bctx.strokeStyle = isHour ? PALETTE.navyDeep : "rgba(16, 27, 48, 0.5)";
+          bctx.lineWidth = isHour ? 2.5 : 1.1;
+          bctx.stroke();
+        }
+
+        // Cardinal Roman numerals on ivory ring
+        const numerals = [
+          [0, "XII"],
+          [Math.PI / 2, "III"],
+          [Math.PI, "VI"],
+          [-Math.PI / 2, "IX"],
+        ];
+        bctx.font = "bold 18px Georgia, 'Times New Roman', serif";
+        bctx.fillStyle = PALETTE.navyDeep;
+        bctx.textAlign = "center";
+        bctx.textBaseline = "middle";
+        for (const [angle, label] of numerals) {
+          const r = 191;
+          const nx = cx + Math.cos(angle - Math.PI / 2) * r;
+          const ny = cy + Math.sin(angle - Math.PI / 2) * r;
+          bctx.fillText(label, nx, ny);
+        }
+
+        // 7. Deep navy inner movement recess
+        const dialGrad = bctx.createRadialGradient(cx, cy - 20, 20, cx, cy, 180);
+        dialGrad.addColorStop(0.0, "#1f3459");
+        dialGrad.addColorStop(0.65, PALETTE.navyMid);
+        dialGrad.addColorStop(1.0, PALETTE.navyDeep);
+        bctx.beginPath();
+        bctx.arc(cx, cy, 176, 0, Math.PI * 2);
+        bctx.fillStyle = dialGrad;
+        bctx.fill();
+
+        bctx.strokeStyle = PALETTE.brassMid;
+        bctx.lineWidth = 3;
+        bctx.stroke();
+
+        // Subtle inner dial ring
+        bctx.beginPath();
+        bctx.arc(cx, cy, 130, 0, Math.PI * 2);
+        bctx.strokeStyle = "rgba(232, 203, 126, 0.16)";
+        bctx.lineWidth = 1;
+        bctx.stroke();
       }
 
-      buildBrassBackground();
+      function drawGear(cx, cy, outerR, innerR, teeth, rotation, color) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(rotation);
+
+        // Gear teeth silhouette
+        ctx.beginPath();
+        const step = (Math.PI * 2) / teeth;
+        for (let i = 0; i < teeth; i++) {
+          const a0 = i * step;
+          const a1 = a0 + step * 0.22;
+          const a2 = a0 + step * 0.45;
+          const a3 = a0 + step * 0.72;
+          if (i === 0) {
+            ctx.moveTo(Math.cos(a0) * innerR, Math.sin(a0) * innerR);
+          } else {
+            ctx.lineTo(Math.cos(a0) * innerR, Math.sin(a0) * innerR);
+          }
+          ctx.lineTo(Math.cos(a1) * outerR, Math.sin(a1) * outerR);
+          ctx.lineTo(Math.cos(a2) * outerR, Math.sin(a2) * outerR);
+          ctx.lineTo(Math.cos(a3) * innerR, Math.sin(a3) * innerR);
+        }
+        ctx.closePath();
+
+        ctx.fillStyle = color;
+        ctx.fill();
+        ctx.strokeStyle = "rgba(27, 20, 8, 0.65)";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        // Inner recessed cutout ring
+        ctx.beginPath();
+        ctx.arc(0, 0, innerR * 0.72, 0, Math.PI * 2);
+        ctx.fillStyle = PALETTE.navyDeep;
+        ctx.fill();
+        ctx.strokeStyle = "rgba(232, 203, 126, 0.35)";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        // Spokes
+        ctx.strokeStyle = color;
+        ctx.lineWidth = Math.max(4, innerR * 0.14);
+        for (let s = 0; s < 5; s++) {
+          const sa = (s / 5) * Math.PI * 2;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(Math.cos(sa) * innerR * 0.74, Math.sin(sa) * innerR * 0.74);
+          ctx.stroke();
+        }
+
+        // Center hub & rivet
+        ctx.beginPath();
+        ctx.arc(0, 0, innerR * 0.24, 0, Math.PI * 2);
+        ctx.fillStyle = color;
+        ctx.fill();
+        ctx.strokeStyle = PALETTE.inkDark;
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(0, 0, innerR * 0.09, 0, Math.PI * 2);
+        ctx.fillStyle = PALETTE.ivory;
+        ctx.fill();
+
+        ctx.restore();
+      }
+
+      function renderGears() {
+        const cx = WIDTH / 2;
+        const cy = HEIGHT / 2 + 12;
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(cx, cy, 174, 0, Math.PI * 2);
+        ctx.clip();
+
+        for (const g of gears) {
+          drawGear(
+            cx + g.ox,
+            cy + g.oy,
+            g.outerR,
+            g.innerR,
+            g.teeth,
+            g.phase + state.elapsed * g.speed,
+            g.color
+          );
+        }
+        ctx.restore();
+      }
+
+      buildWatchBackground();
 
       function update(dt) {
         state.elapsed += dt;
@@ -281,11 +493,11 @@
         }
       }
 
-      function drawEngravedText(text, x, y, font, color = "#2b1d07") {
+      function drawEngravedText(text, x, y, font, color = PALETTE.ivory) {
         ctx.font = font;
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillStyle = "rgba(255, 240, 185, 0.45)";
+        ctx.fillStyle = "rgba(8, 12, 20, 0.78)";
         ctx.fillText(text, x, y + 2);
         ctx.fillStyle = color;
         ctx.fillText(text, x, y);
@@ -293,22 +505,25 @@
 
       function renderTitle() {
         const cx = WIDTH / 2;
-        const cy = HEIGHT / 2;
+        const cy = HEIGHT / 2 + 12;
 
-        ctx.strokeStyle = "rgba(52, 34, 8, 0.55)";
-        ctx.lineWidth = 1.5;
+        // Subtle dark plate behind title for crisp legibility over gears
+        ctx.save();
+        ctx.fillStyle = "rgba(11, 17, 28, 0.72)";
         ctx.beginPath();
-        ctx.moveTo(cx - 260, cy - 64);
-        ctx.lineTo(cx + 260, cy - 64);
-        ctx.moveTo(cx - 260, cy + 38);
-        ctx.lineTo(cx + 260, cy + 38);
+        ctx.roundRect(cx - 290, cy - 52, 580, 102, 10);
+        ctx.fill();
+        ctx.strokeStyle = "rgba(232, 203, 126, 0.65)";
+        ctx.lineWidth = 1.5;
         ctx.stroke();
+        ctx.restore();
 
         drawEngravedText(
           "HOROLOGY PLAINSPHERE",
           cx,
-          cy - 12,
-          "bold 52px Georgia, 'Times New Roman', serif"
+          cy - 14,
+          "bold 40px Georgia, 'Times New Roman', serif",
+          PALETTE.brassHighlight
         );
 
         const blink = 0.55 + 0.45 * Math.sin(state.elapsed * 3.2);
@@ -317,17 +532,18 @@
         drawEngravedText(
           "Press ENTER to Start",
           cx,
-          cy + 82,
-          "bold 22px Georgia, 'Times New Roman', serif"
+          cy + 26,
+          "bold 18px Georgia, 'Times New Roman', serif",
+          PALETTE.ivory
         );
         ctx.restore();
 
         drawEngravedText(
           "WASD Move  |  Q/E Rotate  |  Space Action  |  Mouse Aim  |  R Restart",
           cx,
-          HEIGHT - 64,
-          "15px Georgia, 'Times New Roman', serif",
-          "rgba(43, 29, 7, 0.8)"
+          HEIGHT - 32,
+          "14px Georgia, 'Times New Roman', serif",
+          PALETTE.ivoryDim
         );
       }
 
@@ -336,17 +552,18 @@
 
         // Top HUD bar
         ctx.font = "bold 17px Georgia, 'Times New Roman', serif";
-        ctx.fillStyle = "#2b1d07";
+        ctx.fillStyle = PALETTE.ivory;
         ctx.textAlign = "left";
         ctx.textBaseline = "top";
-        ctx.fillText(`LEVEL ${state.level}  |  TIME: ${state.levelTime.toFixed(1)}s`, 46, 42);
+        ctx.fillText(`LEVEL ${state.level}  |  TIME: ${state.levelTime.toFixed(1)}s`, 34, 28);
 
         ctx.textAlign = "right";
-        ctx.fillText("R: Restart Level", WIDTH - 46, 42);
+        ctx.fillStyle = PALETTE.brassLight;
+        ctx.fillText("R: Restart Level", WIDTH - 34, 28);
 
         // Draw mouse crosshair
         ctx.save();
-        ctx.strokeStyle = input.mouseDown ? "#7a1f16" : "rgba(43, 29, 7, 0.55)";
+        ctx.strokeStyle = input.mouseDown ? PALETTE.brassHighlight : "rgba(242, 234, 215, 0.65)";
         ctx.lineWidth = input.mouseDown ? 2 : 1.25;
         ctx.beginPath();
         ctx.arc(input.mouseX, input.mouseY, input.mouseDown ? 14 : 10, 0, Math.PI * 2);
@@ -357,34 +574,34 @@
         ctx.stroke();
         ctx.restore();
 
-        // Draw controllable brass pointer/dial marker
+        // Draw controllable ivory/brass pointer marker
         ctx.save();
         ctx.translate(x, y);
         ctx.rotate(angle);
 
         if (pulse > 0) {
           ctx.beginPath();
-          ctx.arc(0, 0, 30 + (1 - pulse) * 32, 0, Math.PI * 2);
-          ctx.strokeStyle = `rgba(122, 31, 22, ${pulse * 0.7})`;
+          ctx.arc(0, 0, 28 + (1 - pulse) * 34, 0, Math.PI * 2);
+          ctx.strokeStyle = `rgba(232, 203, 126, ${pulse * 0.85})`;
           ctx.lineWidth = 3;
           ctx.stroke();
         }
 
         ctx.beginPath();
-        ctx.arc(0, 0, 24, 0, Math.PI * 2);
-        ctx.fillStyle = "rgba(43, 29, 7, 0.14)";
+        ctx.arc(0, 0, 22, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(16, 27, 48, 0.65)";
         ctx.fill();
         ctx.lineWidth = 2.5;
-        ctx.strokeStyle = "#2b1d07";
+        ctx.strokeStyle = PALETTE.brassLight;
         ctx.stroke();
 
         // Direction needle
         ctx.beginPath();
-        ctx.moveTo(0, -30);
+        ctx.moveTo(0, -28);
         ctx.lineTo(7, 8);
         ctx.lineTo(-7, 8);
         ctx.closePath();
-        ctx.fillStyle = "#2b1d07";
+        ctx.fillStyle = PALETTE.ivory;
         ctx.fill();
         ctx.restore();
 
@@ -407,40 +624,45 @@
         ctx.textAlign = "left";
         ctx.textBaseline = "bottom";
         ctx.font = "14px Georgia, 'Times New Roman', serif";
-        ctx.fillStyle = "rgba(43, 29, 7, 0.85)";
+        ctx.fillStyle = PALETTE.ivoryDim;
         ctx.fillText(
           `Keys: ${keyText}   |   Mouse: ${mouseText}   |   Last: ${state.lastAction}`,
-          46,
-          HEIGHT - 42
+          34,
+          HEIGHT - 28
         );
       }
 
       function renderEndScreen(heading, subtitle) {
         const cx = WIDTH / 2;
-        const cy = HEIGHT / 2;
+        const cy = HEIGHT / 2 + 12;
 
-        ctx.strokeStyle = "rgba(52, 34, 8, 0.55)";
-        ctx.lineWidth = 1.5;
+        ctx.save();
+        ctx.fillStyle = "rgba(11, 17, 28, 0.8)";
         ctx.beginPath();
-        ctx.moveTo(cx - 220, cy - 60);
-        ctx.lineTo(cx + 220, cy - 60);
-        ctx.moveTo(cx - 220, cy + 40);
-        ctx.lineTo(cx + 220, cy + 40);
+        ctx.roundRect(cx - 250, cy - 78, 500, 168, 12);
+        ctx.fill();
+        ctx.strokeStyle = PALETTE.brassLight;
+        ctx.lineWidth = 2;
         ctx.stroke();
+        ctx.restore();
 
-        drawEngravedText(heading, cx, cy - 10, "bold 56px Georgia, 'Times New Roman', serif");
-        drawEngravedText(subtitle, cx, cy + 78, "italic 20px Georgia, 'Times New Roman', serif");
+        drawEngravedText(heading, cx, cy - 26, "bold 48px Georgia, 'Times New Roman', serif", PALETTE.brassHighlight);
+        drawEngravedText(subtitle, cx, cy + 26, "italic 20px Georgia, 'Times New Roman', serif", PALETTE.ivory);
         drawEngravedText(
           "ENTER: Play Again  |  R: Restart Level",
           cx,
-          cy + 118,
-          "16px Georgia, 'Times New Roman', serif"
+          cy + 62,
+          "15px Georgia, 'Times New Roman', serif",
+          PALETTE.ivoryDim
         );
       }
 
       function render() {
-        // Draw cached brass plate
-        ctx.drawImage(brassBuffer, 0, 0);
+        // Draw cached dim navy background + pocketwatch case
+        ctx.drawImage(watchBuffer, 0, 0);
+
+        // Draw animated gears inside the watch recess
+        renderGears();
 
         if (state.mode === STATES.TITLE) {
           renderTitle();
