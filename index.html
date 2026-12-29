@@ -59,10 +59,71 @@
         mouseDown: false,
       };
 
+      // Level data templates (never mutated directly; cloned fresh on every load/restart)
+      const LEVELS = [
+        {
+          id: 1,
+          name: "I. First Alignment",
+          spawn: { x: 480, y: 332, angle: 0 },
+          walls: [
+            { x1: 350, y1: 270, x2: 430, y2: 270 },
+            { x1: 530, y1: 390, x2: 610, y2: 390 },
+          ],
+          switches: [
+            { id: "s1", x: 560, y: 275, radius: 14, active: false },
+          ],
+          mirrors: [
+            { id: "m1", x: 480, y: 235, length: 56, angle: Math.PI / 4, rotatable: true },
+            { id: "m2", x: 395, y: 380, length: 56, angle: -Math.PI / 4, rotatable: true },
+          ],
+          coils: [
+            { id: "c1", x: 375, y: 332, role: "emitter", angle: 0, powered: true },
+            { id: "c2", x: 585, y: 332, role: "receiver", angle: Math.PI, powered: false },
+          ],
+        },
+        {
+          id: 2,
+          name: "II. Twin Escapement",
+          spawn: { x: 480, y: 400, angle: 0 },
+          walls: [
+            { x1: 420, y1: 295, x2: 540, y2: 295 },
+            { x1: 365, y1: 345, x2: 420, y2: 345 },
+            { x1: 540, y1: 345, x2: 595, y2: 345 },
+          ],
+          switches: [
+            { id: "s1", x: 405, y: 255, radius: 14, active: false },
+            { id: "s2", x: 555, y: 255, radius: 14, active: false },
+          ],
+          mirrors: [
+            { id: "m1", x: 390, y: 385, length: 54, angle: Math.PI / 4, rotatable: true },
+            { id: "m2", x: 480, y: 245, length: 54, angle: 0, rotatable: true },
+            { id: "m3", x: 570, y: 385, length: 54, angle: -Math.PI / 4, rotatable: true },
+          ],
+          coils: [
+            { id: "c1", x: 360, y: 315, role: "emitter", angle: 0, powered: true },
+            { id: "c2", x: 600, y: 315, role: "receiver", angle: Math.PI, powered: false },
+          ],
+        },
+      ];
+
+      function cloneLevel(template) {
+        return {
+          id: template.id,
+          name: template.name,
+          spawn: { ...template.spawn },
+          walls: template.walls.map((w) => ({ ...w })),
+          switches: template.switches.map((s) => ({ ...s })),
+          mirrors: template.mirrors.map((m) => ({ ...m })),
+          coils: template.coils.map((c) => ({ ...c })),
+        };
+      }
+
       // Simulation state
       const state = {
         mode: STATES.TITLE,
+        levelIndex: 0,
         level: 1,
+        levelData: null,
         elapsed: 0,
         levelTime: 0,
         lastTime: 0,
@@ -76,20 +137,27 @@
         lastAction: "None",
       };
 
-      function startGame() {
+      function loadLevel(index) {
+        const safeIndex = Math.max(0, Math.min(LEVELS.length - 1, index));
+        state.levelIndex = safeIndex;
+        state.levelData = cloneLevel(LEVELS[safeIndex]);
+        state.level = state.levelData.id;
         state.mode = STATES.LEVEL;
-        state.level = 1;
-        resetLevel();
+        state.levelTime = 0;
+        state.marker.x = state.levelData.spawn.x;
+        state.marker.y = state.levelData.spawn.y;
+        state.marker.angle = state.levelData.spawn.angle;
+        state.marker.pulse = 0;
+        state.lastAction = `Loaded ${state.levelData.name}`;
+      }
+
+      function startGame() {
+        loadLevel(0);
       }
 
       function resetLevel() {
-        state.mode = STATES.LEVEL;
-        state.levelTime = 0;
-        state.marker.x = WIDTH / 2;
-        state.marker.y = HEIGHT / 2;
-        state.marker.angle = 0;
-        state.marker.pulse = 0;
-        state.lastAction = "Level restarted";
+        loadLevel(state.levelIndex);
+        state.lastAction = "Level restarted (fresh state)";
       }
 
       function setMode(newMode) {
@@ -133,6 +201,10 @@
             if (state.mode === STATES.LEVEL || state.mode === STATES.WIN || state.mode === STATES.LOSE) {
               resetLevel();
             }
+          } else if (code === "Digit1" && state.mode === STATES.LEVEL) {
+            loadLevel(0);
+          } else if (code === "Digit2" && state.mode === STATES.LEVEL) {
+            loadLevel(1);
           } else if (code === "Space" && state.mode === STATES.LEVEL) {
             state.marker.pulse = 1;
             state.lastAction = "Space pressed";
@@ -547,6 +619,103 @@
         );
       }
 
+      function renderLevelEntities(levelData) {
+        if (!levelData) return;
+
+        // Walls (brass-trimmed structural bars)
+        for (const w of levelData.walls) {
+          ctx.save();
+          ctx.lineCap = "round";
+          ctx.strokeStyle = PALETTE.inkDark;
+          ctx.lineWidth = 10;
+          ctx.beginPath();
+          ctx.moveTo(w.x1, w.y1);
+          ctx.lineTo(w.x2, w.y2);
+          ctx.stroke();
+
+          ctx.strokeStyle = PALETTE.brassMid;
+          ctx.lineWidth = 6;
+          ctx.stroke();
+
+          ctx.strokeStyle = PALETTE.brassHighlight;
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Switches (circular ivory/brass contact pads)
+        for (const s of levelData.switches) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, s.radius, 0, Math.PI * 2);
+          ctx.fillStyle = s.active ? PALETTE.brassHighlight : PALETTE.navyDeep;
+          ctx.fill();
+          ctx.lineWidth = 2.5;
+          ctx.strokeStyle = s.active ? PALETTE.ivory : PALETTE.brassLight;
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, s.radius * 0.42, 0, Math.PI * 2);
+          ctx.fillStyle = s.active ? PALETTE.navyDeep : PALETTE.ivoryDim;
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // Mirrors (reflective ivory glass bars with brass end-caps)
+        for (const m of levelData.mirrors) {
+          const half = m.length / 2;
+          const dx = Math.cos(m.angle) * half;
+          const dy = Math.sin(m.angle) * half;
+
+          ctx.save();
+          ctx.lineCap = "round";
+          ctx.strokeStyle = PALETTE.brassDark;
+          ctx.lineWidth = 8;
+          ctx.beginPath();
+          ctx.moveTo(m.x - dx, m.y - dy);
+          ctx.lineTo(m.x + dx, m.y + dy);
+          ctx.stroke();
+
+          ctx.strokeStyle = PALETTE.ivory;
+          ctx.lineWidth = 4;
+          ctx.stroke();
+
+          // End caps
+          ctx.fillStyle = PALETTE.brassLight;
+          ctx.beginPath();
+          ctx.arc(m.x - dx, m.y - dy, 4, 0, Math.PI * 2);
+          ctx.arc(m.x + dx, m.y + dy, 4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // Coils (emitter & receiver horology coils)
+        for (const c of levelData.coils) {
+          ctx.save();
+          ctx.translate(c.x, c.y);
+
+          ctx.beginPath();
+          ctx.arc(0, 0, 16, 0, Math.PI * 2);
+          ctx.fillStyle = PALETTE.navyDeep;
+          ctx.fill();
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = c.role === "emitter" ? PALETTE.brassHighlight : PALETTE.ivoryDim;
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.arc(0, 0, 8, 0, Math.PI * 2);
+          ctx.fillStyle = c.powered ? PALETTE.brassHighlight : "rgba(200, 190, 168, 0.35)";
+          ctx.fill();
+
+          ctx.font = "bold 10px Georgia, 'Times New Roman', serif";
+          ctx.fillStyle = PALETTE.ivory;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(c.role === "emitter" ? "E" : "R", 0, -24);
+          ctx.restore();
+        }
+      }
+
       function renderLevel() {
         const { x, y, angle, pulse } = state.marker;
 
@@ -555,11 +724,15 @@
         ctx.fillStyle = PALETTE.ivory;
         ctx.textAlign = "left";
         ctx.textBaseline = "top";
-        ctx.fillText(`LEVEL ${state.level}  |  TIME: ${state.levelTime.toFixed(1)}s`, 34, 28);
+        const label = state.levelData ? state.levelData.name : `LEVEL ${state.level}`;
+        ctx.fillText(`${label}  |  TIME: ${state.levelTime.toFixed(1)}s`, 34, 28);
 
         ctx.textAlign = "right";
         ctx.fillStyle = PALETTE.brassLight;
-        ctx.fillText("R: Restart Level", WIDTH - 34, 28);
+        ctx.fillText("1/2: Level  |  R: Restart", WIDTH - 34, 28);
+
+        // Render level data objects (walls, switches, mirrors, coils)
+        renderLevelEntities(state.levelData);
 
         // Draw mouse crosshair
         ctx.save();
